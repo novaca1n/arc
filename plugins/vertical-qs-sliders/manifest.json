@@ -1,0 +1,40 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.vertical-qs-sliders",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "name": "Vertical QS Sliders",
+  "description": "Adds 1×2 vertical brightness and media volume sliders to Quick Settings tiles with an option to hide the stock brightness bar.",
+  "descriptionRu": "Добавляет вертикальные плитки 1×2 для яркости и громкости. Штатную полосу яркости можно скрыть.",
+  "targets": [
+    {
+      "package": "com.android.systemui"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.qssliders.QsSlidersPlugin",
+  "components": {
+    "tiles": [
+      "dev.novacain.arc.qssliders.tiles.BrightnessTileDelegate",
+      "dev.novacain.arc.qssliders.tiles.VolumeTileDelegate"
+    ]
+  },
+  "capabilities": ["hooks", "tile"],
+  "uiSchema": [
+    {
+      "type": "toggle",
+      "key": "enabled",
+      "title": "Enable vertical QS sliders",
+      "summary": "Render 1x2 vertical sliders on Brightness and Volume proxy tiles",
+      "default": true
+    },
+    {
+      "type": "toggle",
+      "key": "hide_native_brightness",
+      "title": "Hide native brightness slider",
+      "summary": "Hide stock horizontal brightness bar when Brightness tile is placed",
+      "default": true
+    }
+  ]
+}

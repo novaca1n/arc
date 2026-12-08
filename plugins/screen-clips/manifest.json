@@ -1,0 +1,43 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.screen-clips",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "name": "Screen Clips",
+  "description": "Captures any selected region of the screen and pins it as a draggable floating card with one-tap copy.",
+  "targets": [
+    {
+      "package": "com.novacain.arc"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.screenclips.ScreenClipsPlugin",
+  "components": {
+    "activities": [
+      {
+        "class": "dev.novacain.arc.screenclips.ui.CaptureActivityDelegate",
+        "exported": true
+      }
+    ],
+    "services": [
+      "dev.novacain.arc.screenclips.service.ClipServiceDelegate"
+    ]
+  },
+  "capabilities": ["assets", "activity", "service", "media_projection"],
+  "uiSchema": [
+    {
+      "type": "action",
+      "key": "start_capture",
+      "title": "Start screen clip",
+      "summary": "Select an area of the screen and pin it as a floating card",
+      "actionId": "start_capture"
+    },
+    {
+      "type": "toggle",
+      "key": "copy_sensitive",
+      "title": "Mark copied clips as sensitive",
+      "default": true
+    }
+  ]
+}

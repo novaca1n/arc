@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">arc</string>
+    <string name="xposed_description">arc plugin runtime for Nothing OS (CMF Phone 2 Pro)</string>
+    <string-array name="xposed_scope">
+        <item>com.android.systemui</item>
+        <item>com.nothing.launcher</item>
+        <item>com.android.settings</item>
+    </string-array>
+    <string name="tile_slot_0">Arc Tile 1</string>
+    <string name="tile_slot_1">Arc Tile 2</string>
+</resources>

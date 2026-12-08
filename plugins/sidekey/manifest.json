@@ -1,0 +1,149 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.sidekey",
+  "version": "1.0.1",
+  "versionCode": 2,
+  "apiVersion": 1,
+  "name": "SideKey / Essential Key",
+  "description": "Remaps Essential Key gestures and adds side-button edge pulse feedback, a mini media/battery pill, and launcher return animations.",
+  "descriptionRu": "Переназначает жесты Essential Key, добавляет подсветку края, мини-панель медиа и батареи и анимации возврата.",
+  "targets": [
+    {
+      "package": "android",
+      "allowSystemServer": true
+    },
+    {
+      "package": "com.android.systemui"
+    },
+    {
+      "package": "com.nothing.launcher"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.sidekey.SideKeyPlugin",
+  "capabilities": ["hooks", "system_server"],
+  "uiSchema": [
+    {
+      "type": "toggle",
+      "key": "enabled",
+      "title": "Enable SideKey",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "remap",
+      "title": "Remap Essential Key",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "feedback",
+      "title": "Edge pulse feedback",
+      "default": true
+    },
+    {
+      "type": "toggle",
+      "key": "haptics",
+      "title": "Haptic feedback",
+      "default": true
+    },
+    {
+      "type": "toggle",
+      "key": "battery_activity",
+      "title": "Battery activity pill",
+      "default": true
+    },
+    {
+      "type": "slider",
+      "key": "elasticity",
+      "title": "Spring elasticity (%)",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 65
+    },
+    {
+      "type": "select",
+      "key": "action_single",
+      "title": "Single press",
+      "default": "stock",
+      "options": [
+        { "value": "stock", "label": "Stock" },
+        { "value": "none", "label": "None" },
+        { "value": "torch", "label": "Flashlight" },
+        { "value": "screenshot", "label": "Screenshot" },
+        { "value": "camera", "label": "Camera" },
+        { "value": "media", "label": "Play / Pause" },
+        { "value": "player", "label": "Mini Player" },
+        { "value": "battery", "label": "Battery" },
+        { "value": "ringer", "label": "Ringer Mode" }
+      ]
+    },
+    {
+      "type": "select",
+      "key": "action_double",
+      "title": "Double press",
+      "default": "stock",
+      "options": [
+        { "value": "stock", "label": "Stock" },
+        { "value": "none", "label": "None" },
+        { "value": "torch", "label": "Flashlight" },
+        { "value": "screenshot", "label": "Screenshot" },
+        { "value": "camera", "label": "Camera" },
+        { "value": "media", "label": "Play / Pause" },
+        { "value": "player", "label": "Mini Player" },
+        { "value": "battery", "label": "Battery" },
+        { "value": "ringer", "label": "Ringer Mode" }
+      ]
+    },
+    {
+      "type": "select",
+      "key": "action_hold",
+      "title": "Long press",
+      "default": "stock",
+      "options": [
+        { "value": "stock", "label": "Stock" },
+        { "value": "none", "label": "None" },
+        { "value": "torch", "label": "Flashlight" },
+        { "value": "screenshot", "label": "Screenshot" },
+        { "value": "camera", "label": "Camera" },
+        { "value": "media", "label": "Play / Pause" },
+        { "value": "player", "label": "Mini Player" },
+        { "value": "battery", "label": "Battery" },
+        { "value": "ringer", "label": "Ringer Mode" }
+      ]
+    },
+    {
+      "type": "select",
+      "key": "action_triple",
+      "title": "Triple press",
+      "default": "none",
+      "options": [
+        { "value": "none", "label": "None" },
+        { "value": "torch", "label": "Flashlight" },
+        { "value": "screenshot", "label": "Screenshot" },
+        { "value": "camera", "label": "Camera" },
+        { "value": "media", "label": "Play / Pause" },
+        { "value": "player", "label": "Mini Player" },
+        { "value": "battery", "label": "Battery" },
+        { "value": "ringer", "label": "Ringer Mode" }
+      ]
+    },
+    {
+      "type": "select",
+      "key": "action_tap_hold",
+      "title": "Tap + Hold",
+      "default": "none",
+      "options": [
+        { "value": "none", "label": "None" },
+        { "value": "torch", "label": "Flashlight" },
+        { "value": "screenshot", "label": "Screenshot" },
+        { "value": "camera", "label": "Camera" },
+        { "value": "media", "label": "Play / Pause" },
+        { "value": "player", "label": "Mini Player" },
+        { "value": "battery", "label": "Battery" },
+        { "value": "ringer", "label": "Ringer Mode" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.nav",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "name": "Gesture Bar Style",
+  "description": "Customizes gesture navigation bar width, thickness, opacity, and Material You accent color across SystemUI and the taskbar.",
+  "descriptionRu": "Настраивает ширину, толщину, прозрачность и акцентный цвет полосы жестовой навигации и панели задач.",
+  "targets": [
+    {
+      "package": "com.android.systemui"
+    },
+    {
+      "package": "com.nothing.launcher"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.nav.NavPlugin",
+  "capabilities": ["hooks"],
+  "uiSchema": [
+    {
+      "type": "toggle",
+      "key": "enabled",
+      "title": "Enable custom gesture bar",
+      "summary": "Customize width, thickness, opacity, and palette",
+      "default": false
+    },
+    {
+      "type": "select",
+      "key": "color",
+      "title": "Color palette",
+      "default": "system",
+      "options": [
+        { "value": "system", "label": "System" },
+        { "value": "a1", "label": "Material You Accent 1" },
+        { "value": "a2", "label": "Material You Accent 2" },
+        { "value": "a3", "label": "Material You Accent 3" }
+      ]
+    },
+    {
+      "type": "slider",
+      "key": "width",
+      "title": "Width (dp)",
+      "min": 40,
+      "max": 300,
+      "step": 4,
+      "default": 132
+    },
+    {
+      "type": "slider",
+      "key": "thickness",
+      "title": "Thickness (dp)",
+      "min": 2,
+      "max": 10,
+      "step": 0.5,
+      "default": 4
+    },
+    {
+      "type": "slider",
+      "key": "opacity",
+      "title": "Opacity",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 1
+    }
+  ]
+}

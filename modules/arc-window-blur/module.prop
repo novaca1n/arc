@@ -1,0 +1,6 @@
+id=arc-window-blur
+name=arc: Window Blur
+version=v1.0
+versionCode=1
+author=NovaCain
+description=Enables system window background blur (ro.surface_flinger.supports_background_blur=1) for arc.

@@ -1,0 +1,304 @@
+package com.novacain.arc.ui.state
+
+import com.novacain.arc.core.store.CatalogItem
+import com.novacain.arc.core.store.OfficialRepository
+import com.novacain.arc.core.store.PluginCategory
+import com.novacain.arc.core.store.RestartPlan
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class StoreViewModel(
+    private val gateway: StoreGateway,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate),
+) {
+    private val _state = MutableStateFlow(StoreUiState())
+    val state: StateFlow<StoreUiState> = _state.asStateFlow()
+
+    fun loadInitial(refreshRemote: Boolean = true) {
+        reloadLocalCatalog()
+        if (refreshRemote) {
+            refreshCatalog()
+        }
+    }
+
+    fun reloadLocalCatalog() {
+        val sources = gateway.listSources()
+        val items = gateway.loadCatalogItems()
+        val updates = gateway.findAvailableUpdates()
+        val devMode = gateway.isDevMode()
+        _state.update { cur ->
+            cur.copy(
+                sources = sources,
+                catalogItems = items,
+                filteredItems = filterItems(items, cur.selectedCategory, cur.searchQuery),
+                updates = updates,
+                devMode = devMode,
+            )
+        }
+    }
+
+    fun refreshCatalog() {
+        if (_state.value.isRefreshing) return
+        scope.launch {
+            _state.update { it.copy(isRefreshing = true) }
+            val refresh = runCatching { gateway.refreshAllEnabled() }
+            val firstError = refresh.exceptionOrNull()?.message
+                ?: refresh.getOrNull()?.values?.firstOrNull { it.isFailure }?.exceptionOrNull()?.message
+            val failed = refresh.isFailure || refresh.getOrNull()?.values?.any { it.isFailure } == true
+            val sources = gateway.listSources()
+            val items = gateway.loadCatalogItems()
+            val updates = gateway.findAvailableUpdates()
+            _state.update { cur ->
+                cur.copy(
+                    isRefreshing = false,
+                    sources = sources,
+                    catalogItems = items,
+                    filteredItems = filterItems(items, cur.selectedCategory, cur.searchQuery),
+                    updates = updates,
+                    catalogRefreshFailed = failed,
+                    catalogError = if (failed) firstError ?: "Could not reach repository" else null,
+                )
+            }
+        }
+    }
+
+    fun selectCategory(category: PluginCategory?) {
+        _state.update { cur ->
+            cur.copy(
+                selectedCategory = category,
+                filteredItems = filterItems(cur.catalogItems, category, cur.searchQuery),
+            )
+        }
+    }
+
+    fun setSearchQuery(query: String) {
+        _state.update { cur ->
+            cur.copy(
+                searchQuery = query,
+                filteredItems = filterItems(cur.catalogItems, cur.selectedCategory, query),
+            )
+        }
+    }
+
+    fun setDevMode(enabled: Boolean) {
+        gateway.setDevMode(enabled)
+        _state.update { it.copy(devMode = gateway.isDevMode()) }
+    }
+
+    fun inspectRepoItem(item: CatalogItem) {
+        if (_state.value.installingPluginId != null) return
+        scope.launch {
+            _state.update { it.copy(installingPluginId = item.entry.id) }
+            val repo = gateway.getCachedIndex(item.repoId)
+            if (repo == null) {
+                _state.update {
+                    it.copy(installingPluginId = null, statusMessage = "Repository index '${item.repoId}' not cached")
+                }
+                return@launch
+            }
+            val result = runCatching {
+                val sourceKey = OfficialRepository.sourceKey(item.indexUrl, repo, item.entry)
+                val isOfficialVerified = OfficialRepository.isOfficialVerified(item.indexUrl, repo)
+                val bytes = gateway.fetchRepoPackage(repo, item.indexUrl, item)
+                val inspection = gateway.inspectArchive(bytes, sourceKey, _state.value.devMode, isOfficialVerified)
+                require(inspection.pluginId == item.entry.id) {
+                    "Archive id '${inspection.pluginId}' does not match catalog entry '${item.entry.id}'"
+                }
+                PendingInstall(
+                    inspection = inspection,
+                    archiveBytes = bytes,
+                    sourceRepoId = item.repoId,
+                    sourcePublicKey = sourceKey,
+                    isOfficialVerified = isOfficialVerified,
+                )
+            }
+            _state.update { cur ->
+                result.fold(
+                    onSuccess = { pending ->
+                        cur.copy(installingPluginId = null, pendingInstall = pending)
+                    },
+                    onFailure = { err ->
+                        cur.copy(
+                            installingPluginId = null,
+                            statusMessage = err.message ?: "Failed to inspect ${item.entry.name}",
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    fun inspectLocalArchive(archiveBytes: ByteArray, label: String = "local.arc") {
+        scope.launch {
+            val result = runCatching {
+                val inspection = gateway.inspectArchive(archiveBytes, null, _state.value.devMode)
+                PendingInstall(
+                    inspection = inspection,
+                    archiveBytes = archiveBytes,
+                    sourceRepoId = null,
+                    sourcePublicKey = null,
+                )
+            }
+            _state.update { cur ->
+                result.fold(
+                    onSuccess = { pending -> cur.copy(pendingInstall = pending) },
+                    onFailure = { err ->
+                        cur.copy(statusMessage = "Cannot open $label: ${err.message ?: "invalid .arc"}")
+                    },
+                )
+            }
+        }
+    }
+
+    fun confirmInstall(onInstalled: () -> Unit = {}) {
+        if (_state.value.installingPluginId != null) return
+        val pending = _state.value.pendingInstall ?: return
+        if (pending.inspection.keyMismatch != null) return
+        scope.launch {
+            _state.update { it.copy(installingPluginId = pending.inspection.pluginId) }
+            val result = runCatching {
+                gateway.installBytes(
+                    archiveBytes = pending.archiveBytes,
+                    sourceRepoId = pending.sourceRepoId,
+                    sourcePublicKey = pending.sourcePublicKey,
+                    devMode = _state.value.devMode,
+                    requireOfficialSignature = pending.isOfficialVerified,
+                )
+            }
+            result.fold(
+                onSuccess = { installed ->
+                    _state.update {
+                        it.copy(
+                            installingPluginId = null,
+                            pendingInstall = null,
+                            pendingRestartPlan = mergeRestartPlan(it.pendingRestartPlan, installed.restartPlan),
+                            statusMessage = "Installed ${installed.record.arcPackage.manifest.name}",
+                        )
+                    }
+                    reloadLocalCatalog()
+                    onInstalled()
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            installingPluginId = null,
+                            statusMessage = err.message ?: "Installation failed",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun dismissInstallSheet() {
+        if (_state.value.installingPluginId != null) return
+        _state.update { it.copy(pendingInstall = null) }
+    }
+
+    fun updateAll(onUpdated: () -> Unit = {}) {
+        if (_state.value.isRefreshing || _state.value.updates.isEmpty()) return
+        scope.launch {
+            _state.update { it.copy(isRefreshing = true) }
+            val result = runCatching { gateway.updateAll(_state.value.devMode) }
+            result.fold(
+                onSuccess = { (count, plan) ->
+                    _state.update {
+                        it.copy(
+                            isRefreshing = false,
+                            pendingRestartPlan = mergeRestartPlan(it.pendingRestartPlan, plan),
+                            statusMessage = if (count > 0) "Updated $count plugin(s)" else "No updates applied",
+                        )
+                    }
+                    reloadLocalCatalog()
+                    if (count > 0) onUpdated()
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(isRefreshing = false, statusMessage = err.message ?: "Update failed")
+                    }
+                },
+            )
+        }
+    }
+
+    fun setShowReposSheet(show: Boolean) {
+        _state.update { it.copy(showReposSheet = show) }
+    }
+
+    fun addRepository(name: String, indexUrl: String): String? =
+        runCatching { gateway.addRepository(name, indexUrl) }.fold(
+            onSuccess = {
+                reloadLocalCatalog()
+                refreshCatalog()
+                null
+            },
+            onFailure = { err -> err.message ?: "Invalid repository" },
+        )
+
+    fun removeRepository(id: String) {
+        runCatching { gateway.removeRepository(id) }.onSuccess {
+            reloadLocalCatalog()
+        }.onFailure { err ->
+            _state.update { it.copy(statusMessage = err.message ?: "Cannot remove repository") }
+        }
+    }
+
+    fun toggleRepository(id: String, enabled: Boolean) {
+        runCatching { gateway.setRepositoryEnabled(id, enabled) }.onSuccess {
+            reloadLocalCatalog()
+            if (enabled) refreshCatalog()
+        }
+    }
+
+    fun restartPendingHosts() {
+        val hosts = _state.value.pendingRestartPlan?.hostPackagesToRestart.orEmpty()
+        if (hosts.isEmpty()) return
+        scope.launch {
+            val ok = runCatching { gateway.restartHosts(hosts) }.getOrDefault(false)
+            _state.update {
+                it.copy(
+                    pendingRestartPlan = if (ok) null else it.pendingRestartPlan,
+                    statusMessage = if (ok) "Hosts restarted" else "Failed to restart hosts",
+                )
+            }
+        }
+    }
+
+    fun dismissRestartBanner() {
+        _state.update { it.copy(pendingRestartPlan = null) }
+    }
+
+    fun clearStatusMessage() {
+        _state.update { it.copy(statusMessage = null) }
+    }
+
+    companion object {
+        internal fun filterItems(
+            items: List<CatalogItem>,
+            category: PluginCategory?,
+            query: String,
+        ): List<CatalogItem> {
+            val cleanQuery = query.trim().lowercase()
+            return items.filter { item ->
+                val catOk = category == null || item.entry.category == category
+                val queryOk = cleanQuery.isEmpty() ||
+                    item.entry.name.lowercase().contains(cleanQuery) ||
+                    item.entry.description.lowercase().contains(cleanQuery) ||
+                    item.entry.id.lowercase().contains(cleanQuery) ||
+                    item.entry.author.lowercase().contains(cleanQuery)
+                catOk && queryOk
+            }
+        }
+
+        private fun mergeRestartPlan(a: RestartPlan?, b: RestartPlan): RestartPlan? {
+            val hosts = ((a?.hostPackagesToRestart ?: emptyList()) + b.hostPackagesToRestart).distinct().sorted()
+            val reboot = (a?.requiresDeviceReboot == true) || b.requiresDeviceReboot
+            return if (hosts.isEmpty() && !reboot) null else RestartPlan(hosts, reboot)
+        }
+    }
+}

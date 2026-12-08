@@ -1,0 +1,127 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.glass",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "name": "Glass Shade & Drawer",
+  "description": "Adds frosted transparency, blur, and subtle grain to the notification shade, volume panel, app drawer, and notification cards.",
+  "descriptionRu": "Матовое стекло, размытие и зерно для шторки, панели громкости, меню приложений и карточек уведомлений.",
+  "targets": [
+    {
+      "package": "com.android.systemui"
+    },
+    {
+      "package": "com.nothing.launcher"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.glass.GlassPlugin",
+  "capabilities": ["hooks"],
+  "uiSchema": [
+    {
+      "type": "toggle",
+      "key": "enabled",
+      "title": "Enable Glass shade & drawer",
+      "summary": "Apply frosted glass blur, transparency, and grain to SystemUI and Launcher",
+      "default": false
+    },
+    {
+      "type": "slider",
+      "key": "shade_alpha",
+      "title": "Shade opacity",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.7
+    },
+    {
+      "type": "slider",
+      "key": "shade_blur",
+      "title": "Shade blur (dp)",
+      "min": 0,
+      "max": 120,
+      "step": 2,
+      "default": 40
+    },
+    {
+      "type": "slider",
+      "key": "shade_grain",
+      "title": "Shade grain",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.15
+    },
+    {
+      "type": "slider",
+      "key": "drawer_alpha",
+      "title": "App drawer opacity",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.6
+    },
+    {
+      "type": "slider",
+      "key": "drawer_blur",
+      "title": "App drawer blur (dp)",
+      "min": 0,
+      "max": 120,
+      "step": 2,
+      "default": 40
+    },
+    {
+      "type": "slider",
+      "key": "drawer_grain",
+      "title": "App drawer grain",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.15
+    },
+    {
+      "type": "slider",
+      "key": "search_alpha",
+      "title": "Search bar & cards opacity",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.3
+    },
+    {
+      "type": "slider",
+      "key": "panel_alpha",
+      "title": "Floating panels opacity",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.45
+    },
+    {
+      "type": "toggle",
+      "key": "notif_round",
+      "title": "Rounded notification cards",
+      "summary": "Separate notification cards with uniform large corners and gaps",
+      "default": false
+    },
+    {
+      "type": "slider",
+      "key": "notif_radius",
+      "title": "Notification radius (dp)",
+      "min": 8,
+      "max": 40,
+      "step": 1,
+      "default": 26
+    },
+    {
+      "type": "slider",
+      "key": "notif_gap",
+      "title": "Notification gap (dp)",
+      "min": 0,
+      "max": 24,
+      "step": 1,
+      "default": 8
+    }
+  ]
+}

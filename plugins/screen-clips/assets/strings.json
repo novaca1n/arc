@@ -1,0 +1,34 @@
+{
+  "en": {
+    "app_name": "Screen Clips",
+    "overlay_title": "Show clips over apps",
+    "overlay_reason": "Allow Screen Clips to display over other apps so the selected area can stay on screen as you switch apps.",
+    "open_settings": "Open settings",
+    "select_area": "Drag to select an area",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "close": "Close",
+    "clip_label": "Pinned screen clip",
+    "channels": "Screen clips",
+    "capturing": "Selecting an area",
+    "capture_failed": "Couldn’t capture the screen",
+    "copy_failed": "Couldn’t copy the clip",
+    "copied": "Clip copied"
+  },
+  "ru": {
+    "app_name": "Screen Clips",
+    "overlay_title": "Вырезки поверх приложений",
+    "overlay_reason": "Разрешите Screen Clips показывать окна поверх приложений, чтобы вырезка оставалась видна при переключении.",
+    "open_settings": "Открыть настройки",
+    "select_area": "Обведите нужную область",
+    "cancel": "Отмена",
+    "copy": "Копировать",
+    "close": "Закрыть",
+    "clip_label": "Закреплённая вырезка",
+    "channels": "Вырезки экрана",
+    "capturing": "Выбор области",
+    "capture_failed": "Не удалось захватить экран",
+    "copy_failed": "Не удалось скопировать вырезку",
+    "copied": "Вырезка скопирована"
+  }
+}

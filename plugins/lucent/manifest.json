@@ -1,0 +1,68 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.lucent",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "name": "Lucent Folders & Widgets",
+  "description": "Styles Nothing Launcher folders and widgets with translucent frosted glass, blurred wallpaper backdrops, and surface grain.",
+  "descriptionRu": "Матовое стекло, размытие обоев и зерно для папок и виджетов Nothing Launcher.",
+  "targets": [
+    {
+      "package": "com.nothing.launcher"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.lucent.LucentPlugin",
+  "capabilities": ["hooks"],
+  "uiSchema": [
+    {
+      "type": "toggle",
+      "key": "enabled",
+      "title": "Enable Lucent folders & widgets",
+      "summary": "Make selected launcher folders and widgets translucent with blurred wallpaper",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "all",
+      "title": "Apply to all folders & widgets",
+      "summary": "Style every folder and widget on the home screen",
+      "default": true
+    },
+    {
+      "type": "slider",
+      "key": "opacity",
+      "title": "Background opacity",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.35
+    },
+    {
+      "type": "toggle",
+      "key": "blur",
+      "title": "Wallpaper blur",
+      "summary": "Blur wallpaper under translucent folders and widget cards",
+      "default": true
+    },
+    {
+      "type": "slider",
+      "key": "blur_radius",
+      "title": "Blur radius (dp)",
+      "min": 4,
+      "max": 80,
+      "step": 2,
+      "default": 28
+    },
+    {
+      "type": "slider",
+      "key": "grain",
+      "title": "Surface grain",
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "default": 0.5
+    }
+  ]
+}

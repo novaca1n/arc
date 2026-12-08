@@ -1,0 +1,6 @@
+arc-script 2
+target settings.arc-entry
+palette primary
+radius 12
+target settings.arc-entry-ripple
+opacity 40

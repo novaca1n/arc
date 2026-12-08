@@ -1,0 +1,36 @@
+# Gradle & Build
+build/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+plugins/*/build/
+.test-signing.*.properties
+
+# Keys & Secrets
+.keys/
+*.keystore
+*.jks
+*.pem
+*.key
+*.p12
+private/
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+__pycache__/
+*.pyc
+
+# Local release outputs and working notes
+/dist/
+/PHASE*_REPORT.md
+/AUDIT_QA_REPORT.md
+/*.png
+
+# Local-only clock plugin and glyphs
+/private-plugins/
+/faces/src/main/assets/anitime/

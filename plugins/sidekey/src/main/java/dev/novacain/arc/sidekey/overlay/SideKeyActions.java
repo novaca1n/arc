@@ -1,0 +1,156 @@
+package dev.novacain.arc.sidekey.overlay;
+
+import android.app.KeyguardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.provider.MediaStore;
+import android.view.KeyEvent;
+
+import dev.novacain.arc.sidekey.logic.SideKeyRinger;
+import dev.novacain.arc.sidekey.logic.SideKeyStrings;
+import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
+
+/**
+ * Executes remapped side-key actions inside SystemUI without root/su per press.
+ */
+public final class SideKeyActions {
+    public static final class Feedback {
+        public final String message;
+        public final String icon;
+
+        public Feedback(String message, String icon) {
+            this.message = message;
+            this.icon = icon;
+        }
+    }
+
+    private final Context context;
+    private CameraManager camera;
+    private String torchId;
+    private boolean torchKnown;
+    private boolean torchOn;
+
+    public SideKeyActions(Context context, Handler main) {
+        this.context = context;
+        try {
+            camera = context.getSystemService(CameraManager.class);
+            if (camera != null) {
+                for (String id : camera.getCameraIdList()) {
+                    CameraCharacteristics c = camera.getCameraCharacteristics(id);
+                    if (Boolean.TRUE.equals(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE))
+                            && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
+                                    .equals(c.get(CameraCharacteristics.LENS_FACING))) {
+                        torchId = id;
+                        break;
+                    }
+                }
+                camera.registerTorchCallback(new CameraManager.TorchCallback() {
+                    @Override
+                    public void onTorchModeChanged(String id, boolean on) {
+                        if (id.equals(torchId)) {
+                            torchKnown = true;
+                            torchOn = on;
+                        }
+                    }
+
+                    @Override
+                    public void onTorchModeUnavailable(String id) {
+                        if (id.equals(torchId)) torchKnown = false;
+                    }
+                }, main);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public Feedback perform(String action, String app) throws Exception {
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        return switch (action) {
+            case "torch" -> {
+                if (camera == null || torchId == null || !torchKnown) {
+                    yield new Feedback(SideKeyStrings.t("Flashlight unavailable", "Фонарик недоступен"), action);
+                }
+                boolean next = !torchOn;
+                camera.setTorchMode(torchId, next);
+                yield new Feedback(
+                        next ? SideKeyStrings.t("Flashlight on", "Фонарик включён")
+                                : SideKeyStrings.t("Flashlight off", "Фонарик выключен"),
+                        action
+                );
+            }
+            case "media" -> {
+                if (audio != null) {
+                    audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+                    audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+                }
+                yield new Feedback(SideKeyStrings.t("Play / pause", "Пуск / пауза"), action);
+            }
+            case "ringer" -> {
+                if (audio == null) {
+                    yield new Feedback(SideKeyStrings.t("Sound mode unavailable", "Режим звука недоступен"), "error");
+                }
+                int current = audio.getRingerMode();
+                int mode = current == AudioManager.RINGER_MODE_NORMAL
+                        ? AudioManager.RINGER_MODE_VIBRATE
+                        : current == AudioManager.RINGER_MODE_VIBRATE
+                                ? AudioManager.RINGER_MODE_SILENT
+                                : AudioManager.RINGER_MODE_NORMAL;
+                audio.setRingerMode(mode);
+                int actual = audio.getRingerMode();
+                String label = actual == AudioManager.RINGER_MODE_NORMAL
+                        ? SideKeyStrings.t("Sound on", "Звук включён")
+                        : actual == AudioManager.RINGER_MODE_VIBRATE
+                                ? SideKeyStrings.t("Vibration", "Вибрация")
+                                : actual == AudioManager.RINGER_MODE_SILENT
+                                        ? SideKeyStrings.t("Silent", "Без звука")
+                                        : SideKeyStrings.t("Sound mode unavailable", "Режим звука недоступен");
+                yield new Feedback(label, SideKeyRinger.ringerIcon(actual));
+            }
+            case "camera" -> {
+                KeyguardManager km = context.getSystemService(KeyguardManager.class);
+                boolean locked = km != null && km.isKeyguardLocked();
+                start(new Intent(locked
+                        ? MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
+                        : MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));
+                yield new Feedback(SideKeyStrings.t("Camera", "Камера"), action);
+            }
+            case "screen_clips", "app" -> {
+                KeyguardManager km = context.getSystemService(KeyguardManager.class);
+                if (km != null && km.isKeyguardLocked()) {
+                    yield new Feedback(SideKeyStrings.t("Unlock your phone", "Разблокируйте телефон"), action);
+                }
+                boolean screenClips = "screen_clips".equals(action);
+                if (screenClips) {
+                    Intent proxyIntent = new Intent()
+                            .setClassName("com.novacain.arc", "com.novacain.arc.proxy.PluginActivityProxy")
+                            .putExtra("com.novacain.arc.extra.PLUGIN_ID", "dev.novacain.arc.screen-clips")
+                            .putExtra("com.novacain.arc.extra.COMPONENT_CLASS", "dev.novacain.arc.screenclips.ui.CaptureActivityDelegate");
+                    if (context.getPackageManager().resolveActivity(proxyIntent, 0) != null) {
+                        start(proxyIntent);
+                        yield new Feedback("Screen Clips", action);
+                    }
+                }
+                String pkg = screenClips ? SideKeyConfig.SCREEN_CLIPS_PACKAGE : (app == null ? "" : app);
+                Intent launch = context.getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch == null) {
+                    yield screenClips
+                            ? new Feedback(SideKeyStrings.t("Screen Clips is not installed", "Screen Clips не установлен"), action)
+                            : new Feedback(SideKeyStrings.t("App unavailable", "Приложение недоступно"), action);
+                }
+                start(launch);
+                CharSequence label = context.getPackageManager()
+                        .getApplicationLabel(context.getPackageManager().getApplicationInfo(pkg, 0));
+                yield new Feedback(label.toString(), action);
+            }
+            default -> new Feedback("", action);
+        };
+    }
+
+    private void start(Intent intent) {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+}

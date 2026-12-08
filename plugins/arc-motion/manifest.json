@@ -1,0 +1,213 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.motion",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "apiVersion": 1,
+  "name": "Arc Motion Engine",
+  "description": "Replaces launcher open/close animations, workspace scale and blur, edge stretch, and window or shade transitions with tunable spring physics.",
+  "descriptionRu": "Пружинные анимации запуска и закрытия приложений, рабочего стола, растяжения края и шторки.",
+  "targets": [
+    {
+      "package": "com.nothing.launcher"
+    },
+    {
+      "package": "com.android.systemui"
+    }
+  ],
+  "classLoader": "isolated",
+  "entryClass": "dev.novacain.arc.motion.ArcMotionPlugin",
+  "capabilities": ["hooks"],
+  "uiSchema": [
+    {
+      "type": "select",
+      "key": "style",
+      "title": "Motion style",
+      "default": "nothing",
+      "options": [
+        { "value": "nothing", "label": "Stock (Nothing)" },
+        { "value": "coloros_fast", "label": "ColorOS Fast" },
+        { "value": "video_reference", "label": "Arc Reference" },
+        { "value": "custom", "label": "Custom" }
+      ]
+    },
+    {
+      "type": "slider",
+      "key": "open_stiffness",
+      "title": "Open spring stiffness",
+      "min": 50,
+      "max": 1500,
+      "step": 10,
+      "default": 340
+    },
+    {
+      "type": "slider",
+      "key": "open_damping",
+      "title": "Open spring damping",
+      "min": 0.55,
+      "max": 1.2,
+      "step": 0.01,
+      "default": 1.0
+    },
+    {
+      "type": "slider",
+      "key": "close_stiffness",
+      "title": "Close spring stiffness",
+      "min": 50,
+      "max": 1500,
+      "step": 10,
+      "default": 340
+    },
+    {
+      "type": "slider",
+      "key": "close_damping",
+      "title": "Close spring damping",
+      "min": 0.55,
+      "max": 1.2,
+      "step": 0.01,
+      "default": 1.0
+    },
+    {
+      "type": "slider",
+      "key": "home_scale",
+      "title": "Home workspace scale",
+      "min": 0.7,
+      "max": 1.0,
+      "step": 0.01,
+      "default": 0.97
+    },
+    {
+      "type": "slider",
+      "key": "home_blur",
+      "title": "Home blur (dp)",
+      "min": 0,
+      "max": 48,
+      "step": 2,
+      "default": 0
+    },
+    {
+      "type": "slider",
+      "key": "blur",
+      "title": "Background blur radius (dp)",
+      "min": 0,
+      "max": 64,
+      "step": 2,
+      "default": 34
+    },
+    {
+      "type": "toggle",
+      "key": "depth",
+      "title": "Wallpaper depth zoom",
+      "default": false
+    },
+    {
+      "type": "select",
+      "key": "in_app",
+      "title": "In-app window transitions",
+      "default": "native",
+      "options": [
+        { "value": "native", "label": "Native" },
+        { "value": "coloros", "label": "ColorOS Fast" }
+      ]
+    },
+    {
+      "type": "slider",
+      "key": "in_app_speed",
+      "title": "In-app transition duration scale",
+      "min": 0.4,
+      "max": 2.5,
+      "step": 0.05,
+      "default": 1.0
+    },
+    {
+      "type": "select",
+      "key": "shade",
+      "title": "Notification shade motion",
+      "default": "nothing",
+      "options": [
+        { "value": "nothing", "label": "Stock" },
+        { "value": "coloros", "label": "ColorOS Fast" }
+      ]
+    },
+    {
+      "type": "toggle",
+      "key": "stretch",
+      "title": "Edge stretch",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "stretch_bottom",
+      "title": "Lead farthest edge",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "warp",
+      "title": "Window perspective & warp",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "icon_press",
+      "title": "Icon press feedback",
+      "default": false
+    },
+    {
+      "type": "slider",
+      "key": "arc_strength",
+      "title": "Arc perspective strength",
+      "min": 0,
+      "max": 4,
+      "step": 0.1,
+      "default": 2.2
+    },
+    {
+      "type": "slider",
+      "key": "arc_speed",
+      "title": "Arc speed multiplier",
+      "min": 0.5,
+      "max": 2.0,
+      "step": 0.05,
+      "default": 1.0
+    },
+    {
+      "type": "slider",
+      "key": "arc_bounce",
+      "title": "Arc spring bounce",
+      "min": 0,
+      "max": 0.4,
+      "step": 0.02,
+      "default": 0.12
+    },
+    {
+      "type": "select",
+      "key": "arc_bands",
+      "title": "Live mirror bands",
+      "default": "0",
+      "options": [
+        { "value": "0", "label": "Auto" },
+        { "value": "8", "label": "8 bands" },
+        { "value": "16", "label": "16 bands" }
+      ]
+    },
+    {
+      "type": "toggle",
+      "key": "workspace_mirror",
+      "title": "Live surface mirror",
+      "default": true
+    },
+    {
+      "type": "toggle",
+      "key": "arc_recovery",
+      "title": "Arc recovery fallback",
+      "default": false
+    },
+    {
+      "type": "toggle",
+      "key": "debug",
+      "title": "Frame diagnostics logging",
+      "default": false
+    }
+  ]
+}

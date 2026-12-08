@@ -1,0 +1,116 @@
+{
+  "formatVersion": 2,
+  "id": "dev.novacain.arc.clocks",
+  "version": "1.0.2",
+  "versionCode": 3,
+  "apiVersion": 1,
+  "name": "Lockscreen Clocks",
+  "description": "Adds 67 crDroid lockscreen clock faces, including OOS, with customizable scale, color, alignment, time format, and AOD brightness.",
+  "descriptionRu": "67 циферблатов crDroid, включая OOS, с настройками масштаба, цвета, формата времени и яркости AOD.",
+  "targets": [
+    {
+      "package": "com.android.systemui"
+    }
+  ],
+  "classLoader": "host-child",
+  "entryClass": "dev.novacain.arc.clocks.ClocksPlugin",
+  "capabilities": ["hooks"],
+  "uiSchema": [
+    {
+      "type": "toggle",
+      "key": "enabled",
+      "title": "Choose clocks from arc",
+      "summary": "Allow choosing a face from the gallery. Turning this off restores the system clock.",
+      "default": true
+    },
+    {
+      "type": "slider",
+      "key": "size",
+      "title": "Clock scale",
+      "min": 0.5,
+      "max": 2.5,
+      "step": 0.05,
+      "default": 1.0
+    },
+    {
+      "type": "select",
+      "key": "colorMode",
+      "title": "Color mode",
+      "default": "0",
+      "options": [
+        { "value": "0", "label": "Theme (auto)" },
+        { "value": "1", "label": "Wallpaper accent" },
+        { "value": "2", "label": "Custom color" }
+      ]
+    },
+    {
+      "type": "select",
+      "key": "align",
+      "title": "Alignment",
+      "default": "0",
+      "options": [
+        { "value": "0", "label": "System" },
+        { "value": "1", "label": "Left" },
+        { "value": "2", "label": "Center" },
+        { "value": "3", "label": "Right" }
+      ]
+    },
+    {
+      "type": "toggle",
+      "key": "seconds",
+      "title": "Show seconds",
+      "default": false
+    },
+    {
+      "type": "select",
+      "key": "hourFormat",
+      "title": "Hour format",
+      "default": "0",
+      "options": [
+        { "value": "0", "label": "System" },
+        { "value": "1", "label": "12-hour" },
+        { "value": "2", "label": "24-hour" }
+      ]
+    },
+    {
+      "type": "toggle",
+      "key": "leadingZero",
+      "title": "Leading zero",
+      "default": true
+    },
+    {
+      "type": "slider",
+      "key": "aodBrightness",
+      "title": "AOD brightness",
+      "min": 0.2,
+      "max": 1.0,
+      "step": 0.05,
+      "default": 0.65
+    },
+    {
+      "type": "toggle",
+      "key": "hideSystemDate",
+      "title": "Hide Nothing system date",
+      "summary": "Hide stock date above clock when the clock face renders its own date",
+      "default": true
+    },
+    {
+      "type": "slider",
+      "key": "offsetX",
+      "title": "Horizontal offset (dp)",
+      "min": -80,
+      "max": 80,
+      "step": 1,
+      "default": 0
+    },
+    {
+      "type": "slider",
+      "key": "offsetY",
+      "title": "Vertical offset (dp)",
+      "min": -80,
+      "max": 80,
+      "step": 1,
+      "default": 0
+    }
+  ]
+}
