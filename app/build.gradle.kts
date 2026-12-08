@@ -4,6 +4,28 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("ARC_KEYSTORE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ARC_KEYSTORE_PASS")
+                keyAlias = System.getenv("ARC_KEY_ALIAS") ?: "arc"
+                keyPassword = System.getenv("ARC_KEY_PASS") ?: System.getenv("ARC_KEYSTORE_PASS")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            if (!System.getenv("ARC_KEYSTORE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
     namespace = "com.novacain.arc"
     compileSdk = 37
 
