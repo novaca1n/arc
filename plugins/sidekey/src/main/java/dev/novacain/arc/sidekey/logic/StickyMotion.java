@@ -28,8 +28,7 @@ public final class StickyMotion {
 
     public boolean stepPanel(float dt, float elasticity) {
         elasticity = SideKeyConfig.elasticity(elasticity);
-        float damping = target == 0f ? 0.88f - 0.09f * elasticity : 0.76f - 0.18f * elasticity;
-        return integrate(dt, 245f - 30f * elasticity, damping);
+        return integrate(dt, ArcOverlayStyle.stiffness(elasticity), ArcOverlayStyle.damping(elasticity, target == 0f));
     }
 
     private boolean integrate(float dt, float k, float dampingRatio) {

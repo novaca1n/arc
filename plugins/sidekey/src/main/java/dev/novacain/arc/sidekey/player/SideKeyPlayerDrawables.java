@@ -15,6 +15,7 @@ import android.widget.FrameLayout;
 
 import java.util.function.BooleanSupplier;
 
+import dev.novacain.arc.sidekey.logic.ArcGlass;
 import dev.novacain.arc.sidekey.logic.ButtonMorph;
 import dev.novacain.arc.sidekey.logic.ButtonMorphDrawing;
 
@@ -28,25 +29,30 @@ public final class SideKeyPlayerDrawables {
         public final ButtonMorph.Frame frame = new ButtonMorph.Frame();
         public int edge;
         public float appearance;
-        private final int surfaceColor;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int tint;
+        private final ArcGlass glass = new ArcGlass();
         private final ButtonMorphDrawing outline = new ButtonMorphDrawing();
         private final View.OnTouchListener outsideHandler;
 
         public MorphHost(Context c, int surfaceColor, View.OnTouchListener outsideHandler) {
             super(c);
-            this.surfaceColor = surfaceColor;
+            this.tint = surfaceColor;
             this.outsideHandler = outsideHandler;
             setWillNotDraw(false);
             setClipChildren(false);
+        }
+
+        public void setTint(int tint) {
+            if (this.tint == tint) return;
+            this.tint = tint;
+            invalidate();
         }
 
         @Override
         protected void onDraw(Canvas c) {
             if (appearance <= 0.001f) return;
             outline.update(edge, frame);
-            paint.setColor(surfaceColor);
-            c.drawPath(outline.path, paint);
+            glass.draw(c, outline.path, tint, getResources().getDisplayMetrics().density, Math.min(1f, appearance));
         }
 
         @Override
@@ -215,15 +221,16 @@ public final class SideKeyPlayerDrawables {
             c.save();
             c.translate(getBounds().left, getBounds().top);
             c.scale(getBounds().width() / 32f, getBounds().height() / 32f);
-            paint.setColor(accent);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2f);
-            c.drawRoundRect(4f, 9f, 27f, 24f, 4f, 4f, paint);
-            c.drawLine(29f, 14f, 29f, 19f, paint);
-            if (percent >= 0) {
-                paint.setStyle(Paint.Style.FILL);
-                c.drawRoundRect(7f, 12f, 7f + 17f * percent / 100f, 21f, 1f, 1f, paint);
-            }
+            paint.setStrokeWidth(2.4f);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor((accent & 0xFFFFFF) | 0x45000000);
+            c.drawCircle(16f, 16f, 12f, paint);
+            paint.setColor(accent);
+            if (percent > 0) c.drawArc(4f, 4f, 28f, 28f, -90f, 3.6f * percent, false, paint);
+            c.drawLine(18f, 10f, 13f, 16f, paint);
+            c.drawLine(13f, 16f, 19f, 16f, paint);
+            c.drawLine(19f, 16f, 14f, 22f, paint);
             c.restore();
         }
 

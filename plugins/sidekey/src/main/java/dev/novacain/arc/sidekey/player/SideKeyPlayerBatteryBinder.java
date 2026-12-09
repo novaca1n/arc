@@ -9,6 +9,7 @@ import android.view.View;
 
 import java.util.Locale;
 
+import dev.novacain.arc.sidekey.logic.ArcOverlayStyle;
 import dev.novacain.arc.sidekey.logic.BatteryActivityState;
 import dev.novacain.arc.sidekey.logic.SideKeyStrings;
 
@@ -33,7 +34,10 @@ public final class SideKeyPlayerBatteryBinder {
         String value = percent < 0 ? "—" : percent + "%";
         ui.title.setText(value);
         ui.artist.setText(pinned ? SideKeyStrings.t("Pinned", "Закреплён") : stateText);
-        ui.art.setImageDrawable(new SideKeyPlayerDrawables.BatteryGlyphDrawable(accent, percent));
+        int tint = ArcOverlayStyle.batteryTint(accent, percent, charging || full);
+        ui.host.setTint(tint);
+        ui.art.setImageDrawable(new SideKeyPlayerDrawables.BatteryGlyphDrawable(tint, percent));
+        ui.seek.setProgressTintList(android.content.res.ColorStateList.valueOf(tint));
         ui.seek.setEnabled(false);
         ui.seek.setProgress(percent < 0 ? 0 : percent * 10);
         ui.elapsed.setText(stateText);

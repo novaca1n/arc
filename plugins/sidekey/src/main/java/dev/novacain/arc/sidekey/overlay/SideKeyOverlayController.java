@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -43,6 +44,7 @@ public final class SideKeyOverlayController {
     private SideKeyPulseView view;
     private int overlayType;
     private boolean attached;
+    private long latestPreview;
 
     public SideKeyOverlayController(ArcContext arcContext) {
         this.arcContext = arcContext;
@@ -87,7 +89,7 @@ public final class SideKeyOverlayController {
                         SideKeyConfig current = config;
                         PowerManager pm = context.getSystemService(PowerManager.class);
                         if (pm != null && !pm.isInteractive()) return;
-                        if (!current.enabled || !current.batteryActivity) return;
+                        if (!current.enabled || !current.batteryPill || !current.batteryActivity) return;
                         if (player != null && player.isShowing()) return;
                         ensurePlayer().showBattery(SideKeyConfig.ESSENTIAL, current);
                     } catch (Throwable t) {
@@ -111,6 +113,21 @@ public final class SideKeyOverlayController {
                 actions.cancelPendingTorch();
             }
             if (!current.enabled) clearAll();
+            if (current.preview <= latestPreview) return;
+            long age = SystemClock.elapsedRealtime() - current.preview;
+            if (age < 0 || age > 1500L) return;
+            latestPreview = current.preview;
+            try {
+                if ("battery".equals(current.previewAction) && current.batteryPill) {
+                    ensurePlayer().showBattery(current.previewKind, current);
+                } else if ("player".equals(current.previewAction) && current.miniPlayer) {
+                    ensurePlayer().show(current.previewKind, current);
+                } else {
+                    previewEdge(current.previewKind, current);
+                }
+            } catch (Throwable t) {
+                logger.e("sidekey: calibration preview failed", t);
+            }
         });
     }
 
@@ -129,9 +146,9 @@ public final class SideKeyOverlayController {
         if ("action".equals(phase)) {
             if (!prefs.remap || !SideKeyConfig.validAction(action)) return;
             if ("player".equals(action) || "battery".equals(action)) {
-                boolean shown = "battery".equals(action)
-                        ? ensurePlayer().showBattery(kind, prefs)
-                        : ensurePlayer().show(kind, prefs);
+                boolean battery = "battery".equals(action);
+                if (battery ? !prefs.batteryPill : !prefs.miniPlayer) return;
+                boolean shown = battery ? ensurePlayer().showBattery(kind, prefs) : ensurePlayer().show(kind, prefs);
                 if (!shown) {
                     showMessage(kind, SideKeyStrings.t("Player unavailable", "Плеер недоступен"), "error", prefs);
                 }
@@ -161,26 +178,26 @@ public final class SideKeyOverlayController {
                 showMessage(kind, result.message, result.icon, prefs);
             }
         } else if ("preview".equals(phase)) {
-            SideKeyPulseView pulse = ensurePulse();
-            pulse.prefs = prefs;
-            pulse.messageUntil[kind] = 0L;
-            pulse.messages[kind] = null;
-            pulse.messageSprings[kind].snap(0f);
-            pulse.press(kind, true);
+            previewEdge(kind, prefs);
         } else if ("learned".equals(phase)) {
             showMessage(kind, SideKeyStrings.t("Essential Key learned", "Essential Key определена"), "stock", prefs);
         } else if ("error".equals(phase)) {
             showMessage(kind, SideKeyStrings.t("Action unavailable", "Действие недоступно"), "error", prefs);
         } else if ("result".equals(phase)) {
-            String msg = "screenshot".equals(action)
-                    ? SideKeyStrings.t("Screenshot", "Скриншот")
-                    : SideKeyStrings.t("Original action", "Штатное действие");
-            showMessage(kind, msg, action, prefs);
+            if ("screenshot".equals(action)) {
+                showMessage(kind, SideKeyStrings.t("Screenshot", "Скриншот"), action, prefs);
+            }
         } else if (prefs.feedback && ("down".equals(phase) || "up".equals(phase))) {
             SideKeyPulseView pulse = ensurePulse();
             pulse.prefs = prefs;
             pulse.press(kind, "down".equals(phase));
         }
+    }
+
+    private void previewEdge(int kind, SideKeyConfig prefs) {
+        SideKeyPulseView pulse = ensurePulse();
+        pulse.prefs = prefs;
+        pulse.preview(kind);
     }
 
     private SideKeyPlayerController ensurePlayer() {
@@ -217,17 +234,17 @@ public final class SideKeyOverlayController {
                     -1, -1, overlayType,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT
             );
-            SideKeySymbols.addTrustedOverlayFlag(resolver, params);
+            SideKeySymbols.configureOverlay(resolver, params);
             params.gravity = Gravity.TOP | Gravity.LEFT;
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             params.setFitInsetsTypes(0);
             params.setTitle("arc side keys");
             windows.addView(view, params);
             attached = true;
-            view.attached = true;
         }
         return view;
     }
@@ -240,7 +257,6 @@ public final class SideKeyOverlayController {
     private void clearPulse() {
         if (view != null) {
             view.resetAll();
-            view.attached = false;
         }
         if (attached && windows != null && view != null) {
             try {

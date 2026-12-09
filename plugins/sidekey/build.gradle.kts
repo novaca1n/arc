@@ -24,4 +24,5 @@ dependencies {
     compileOnly(project(":arc-sdk"))
     testImplementation(project(":arc-sdk"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
 }

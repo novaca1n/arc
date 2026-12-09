@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
 import android.os.Handler;
 import android.provider.MediaStore;
 import android.view.KeyEvent;
@@ -74,7 +76,11 @@ public final class SideKeyActions {
             case ON -> SideKeyStrings.t("Flashlight on", "Фонарик включён");
             case OFF -> SideKeyStrings.t("Flashlight off", "Фонарик выключен");
             case UNAVAILABLE -> SideKeyStrings.t("Flashlight unavailable", "Фонарик недоступен");
-        }, "torch")));
+        }, switch (result) {
+            case ON -> "torch_on";
+            case OFF -> "torch_off";
+            case UNAVAILABLE -> "error";
+        })));
     }
 
     void cancelPendingTorch() {
@@ -85,11 +91,14 @@ public final class SideKeyActions {
         AudioManager audio = context.getSystemService(AudioManager.class);
         return switch (action) {
             case "media" -> {
+                boolean playing = isMediaPlaying();
                 if (audio != null) {
                     audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
                     audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
                 }
-                yield new Feedback(SideKeyStrings.t("Play / pause", "Пуск / пауза"), action);
+                yield playing
+                        ? new Feedback(SideKeyStrings.t("Pause", "Пауза"), "media_pause")
+                        : new Feedback(SideKeyStrings.t("Play", "Воспроизвести"), "media_play");
             }
             case "ringer" -> {
                 if (audio == null) {
@@ -104,9 +113,9 @@ public final class SideKeyActions {
                 audio.setRingerMode(mode);
                 int actual = audio.getRingerMode();
                 String label = actual == AudioManager.RINGER_MODE_NORMAL
-                        ? SideKeyStrings.t("Sound on", "Звук включён")
+                        ? SideKeyStrings.t("Ring", "Звук")
                         : actual == AudioManager.RINGER_MODE_VIBRATE
-                                ? SideKeyStrings.t("Vibration", "Вибрация")
+                                ? SideKeyStrings.t("Vibrate", "Вибрация")
                                 : actual == AudioManager.RINGER_MODE_SILENT
                                         ? SideKeyStrings.t("Silent", "Без звука")
                                         : SideKeyStrings.t("Sound mode unavailable", "Режим звука недоступен");
@@ -150,6 +159,18 @@ public final class SideKeyActions {
             }
             default -> new Feedback("", action);
         };
+    }
+
+    private boolean isMediaPlaying() {
+        try {
+            MediaSessionManager manager = context.getSystemService(MediaSessionManager.class);
+            return manager != null && manager.getActiveSessions(null).stream().anyMatch(session -> {
+                PlaybackState state = session.getPlaybackState();
+                return state != null && state.getState() == PlaybackState.STATE_PLAYING;
+            });
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private void start(Intent intent) {

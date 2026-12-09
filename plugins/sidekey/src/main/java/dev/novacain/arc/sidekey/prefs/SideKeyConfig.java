@@ -41,6 +41,12 @@ public final class SideKeyConfig {
     public boolean feedback = true;
     public boolean haptics = true;
     public boolean batteryActivity = true;
+    public boolean miniPlayer = true;
+    public boolean batteryPill = true;
+    public boolean launcherReturn = true;
+    public float edgeSize = 1f;
+    public float edgeIntensity = 0.85f;
+    public String previewAction = "stock";
     public float elasticity = 0.65f;
     public final boolean[] right = {false, false, true, true};
     public final float[] y = {0.32f, 0.40f, 0.40f, 0.60f};
@@ -155,6 +161,15 @@ public final class SideKeyConfig {
             if (all.containsKey("battery_activity")) {
                 cfg.batteryActivity = prefs.getBoolean("battery_activity", cfg.batteryActivity);
             }
+            cfg.miniPlayer = prefs.getBoolean("mini_player", cfg.miniPlayer);
+            cfg.batteryPill = prefs.getBoolean("battery_pill", cfg.batteryPill);
+            cfg.launcherReturn = prefs.getBoolean("launcher_return", cfg.launcherReturn);
+            cfg.edgeSize = bounded(prefs.getFloat("edge_size", cfg.edgeSize), 0.65f, 1.5f, cfg.edgeSize);
+            cfg.edgeIntensity = bounded(prefs.getFloat("edge_intensity", cfg.edgeIntensity), 0.35f, 1f, cfg.edgeIntensity);
+            cfg.preview = parseTime(all.get("preview"), cfg.preview);
+            cfg.previewKind = Math.max(0, Math.min(3, prefs.getInt("preview_kind", cfg.previewKind)));
+            cfg.previewAction = prefs.getString("preview_action", cfg.previewAction);
+            readPositions(cfg, prefs.getString("positions", null));
             if (all.containsKey("elasticity")) {
                 cfg.elasticity = elasticity(prefs.getFloat("elasticity", cfg.elasticity));
             }
@@ -196,6 +211,35 @@ public final class SideKeyConfig {
         return cfg;
     }
 
+    private static long parseTime(Object value, long fallback) {
+        try {
+            return value == null ? fallback : Long.parseLong(value.toString());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static float bounded(float value, float min, float max, float fallback) {
+        return Float.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
+    }
+
+    private static void readPositions(SideKeyConfig config, String json) {
+        if (json == null) return;
+        try {
+            readPositions(config, new JSONArray(json));
+        } catch (Exception ignored) {}
+    }
+
+    private static void readPositions(SideKeyConfig config, JSONArray positions) {
+        if (positions == null) return;
+        for (int i = 0; i < config.y.length; i++) {
+            JSONObject value = positions.optJSONObject(i);
+            if (value == null) continue;
+            config.right[i] = value.optBoolean("right", config.right[i]);
+            config.y[i] = bounded((float) value.optDouble("y", config.y[i]), 0.04f, 0.96f, config.y[i]);
+        }
+    }
+
     public static SideKeyConfig fromJson(String json) {
         SideKeyConfig p = new SideKeyConfig();
         if (json == null || json.isBlank()) return p;
@@ -214,15 +258,13 @@ public final class SideKeyConfig {
             p.preview = o.optLong("preview", p.preview);
             p.previewKind = Math.max(0, Math.min(3, o.optInt("previewKind", p.previewKind)));
 
-            JSONArray pos = o.optJSONArray("positions");
-            for (int i = 0; i < 4; i++) {
-                JSONObject v = pos == null ? null : pos.optJSONObject(i);
-                if (v != null) {
-                    p.right[i] = v.optBoolean("right", p.right[i]);
-                    double y = v.optDouble("y", p.y[i]);
-                    if (Double.isFinite(y)) p.y[i] = (float) Math.max(0.04, Math.min(0.96, y));
-                }
-            }
+            p.miniPlayer = o.optBoolean("miniPlayer", p.miniPlayer);
+            p.batteryPill = o.optBoolean("batteryPill", p.batteryPill);
+            p.launcherReturn = o.optBoolean("launcherReturn", p.launcherReturn);
+            p.edgeSize = bounded((float) o.optDouble("edgeSize", p.edgeSize), 0.65f, 1.5f, p.edgeSize);
+            p.edgeIntensity = bounded((float) o.optDouble("edgeIntensity", p.edgeIntensity), 0.35f, 1f, p.edgeIntensity);
+            p.previewAction = o.optString("previewAction", p.previewAction);
+            readPositions(p, o.optJSONArray("positions"));
             JSONArray bindings = o.optJSONArray("bindings");
             for (int i = 0; i < p.actions.length; i++) {
                 JSONObject v = bindings == null ? null : bindings.optJSONObject(i);
@@ -252,6 +294,12 @@ public final class SideKeyConfig {
                     .put("feedback", feedback)
                     .put("batteryActivity", batteryActivity)
                     .put("haptics", haptics)
+                    .put("miniPlayer", miniPlayer)
+                    .put("batteryPill", batteryPill)
+                    .put("launcherReturn", launcherReturn)
+                    .put("edgeSize", (double) edgeSize)
+                    .put("edgeIntensity", (double) edgeIntensity)
+                    .put("previewAction", previewAction)
                     .put("elasticity", (double) elasticity(elasticity))
                     .put("remap", remap)
                     .put("keyCode", keyCode)

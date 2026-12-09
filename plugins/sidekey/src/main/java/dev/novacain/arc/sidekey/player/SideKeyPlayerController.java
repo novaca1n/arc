@@ -7,7 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
@@ -36,6 +36,7 @@ import com.novacain.arc.sdk.services.SymbolResolver;
 import java.util.List;
 
 import dev.novacain.arc.sidekey.launcher.SideKeyAppReturnHooks;
+import dev.novacain.arc.sidekey.logic.ArcOverlayStyle;
 import dev.novacain.arc.sidekey.logic.ButtonMorph;
 import dev.novacain.arc.sidekey.logic.SideKeyPlayerLayout;
 import dev.novacain.arc.sidekey.logic.SideKeyStrings;
@@ -70,6 +71,7 @@ public final class SideKeyPlayerController {
     private MediaController controller;
     private PlaybackState playback;
     private Intent batterySnapshot;
+    private Bitmap artwork;
     private boolean choosingSource, batteryMode, batteryListening, listening, expanded, closing, dragging, moving, pinned;
     private float expansion, appearance;
     private float lastExpansion = Float.NaN;
@@ -89,7 +91,7 @@ public final class SideKeyPlayerController {
         @Override public void onPlaybackStateChanged(PlaybackState state) { safe(() -> pick(sessions.getActiveSessions(null))); }
         @Override public void onSessionDestroyed() { safe(() -> pick(sessions.getActiveSessions(null))); }
     };
-    private final Runnable timeout = () -> safe(() -> { if (expanded) expand(false); else hide(); });
+    private final Runnable timeout = () -> safe(SideKeyPlayerController.this::hide);
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (ui == null || closing || batteryMode) return;
@@ -125,7 +127,7 @@ public final class SideKeyPlayerController {
         this.d = context.getResources().getDisplayMetrics().density;
         this.accent = context.getColor(android.R.color.system_accent1_200);
         this.onAccent = context.getColor(android.R.color.system_accent1_900);
-        this.surface = Color.BLACK;
+        this.surface = ArcOverlayStyle.surface(accent);
         this.foreground = context.getColor(android.R.color.system_neutral1_50);
         this.secondary = context.getColor(android.R.color.system_neutral2_200);
     }
@@ -158,11 +160,11 @@ public final class SideKeyPlayerController {
                             | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                     PixelFormat.TRANSLUCENT
             );
-            SideKeySymbols.addTrustedOverlayFlag(resolver, params);
+            SideKeySymbols.configureOverlay(resolver, params);
             params.gravity = Gravity.TOP | Gravity.LEFT;
             params.setFitInsetsTypes(0);
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            params.setTitle("arc mini player");
+            params.setTitle(batteryMode ? "arc battery" : "arc mini player");
             buildUi(wc);
             preferredToken = null; choosingSource = false;
             expanded = closing = pinned = false; expansion = 0f; appearance = 0f;
@@ -202,8 +204,11 @@ public final class SideKeyPlayerController {
         if (batteryListening) { try { context.unregisterReceiver(batteryReceiver); } catch (Throwable ignored) {} }
         batteryListening = false; batterySnapshot = null;
         try { if (controller != null) controller.unregisterCallback(mediaCallback); } catch (Throwable ignored) {}
-        controller = null; playback = null; seekingToken = null; dragging = false;
-        try { if (ui != null) ui.art.setImageDrawable(null); } catch (Throwable ignored) {}
+        controller = null; playback = null; seekingToken = null; dragging = false; artwork = null;
+        if (ui != null) {
+            ui.title.animate().cancel(); ui.artist.animate().cancel(); ui.sourceScroll.animate().cancel();
+            ui.art.setImageDrawable(null);
+        }
         SideKeyPlayerDrawables.MorphHost old = ui != null ? ui.host : null;
         ui = null; touchHandler = null;
         try { if (old != null && windows != null && old.isAttachedToWindow()) windows.removeViewImmediate(old); } catch (Throwable ignored) {}
@@ -215,8 +220,8 @@ public final class SideKeyPlayerController {
             @Override public void onLongPressPin() { safe(() -> { pinned = !pinned; tactile(); read(); arm(); }); }
             @Override public void onSwipeTrack(int delta) { safe(() -> { control(delta); tactile(); }); }
             @Override public void onExpandRequested(boolean exp) { safe(() -> expand(exp)); }
-            @Override public void onDismissRequested() { safe(() -> { if (expanded) expand(false); else hide(); }); }
-            @Override public void onOutsideTouch() { safe(() -> { if (expanded) expand(false); else if (!pinned) hide(); }); }
+            @Override public void onDismissRequested() { safe(SideKeyPlayerController.this::hide); }
+            @Override public void onOutsideTouch() { safe(() -> { if (!pinned) hide(); }); }
             @Override public void onDragChanged(float ox, float oy) { offsetX.snap(ox); offsetY.snap(oy); render(); }
             @Override public void onDragReleased() { offsetX.target = 0f; offsetY.target = 0f; move(); }
             @Override public void onRearmTimeout() { arm(); }
@@ -225,7 +230,7 @@ public final class SideKeyPlayerController {
             @Override public void onError(Throwable t) { logger.e("sidekey: player touch error", t); closeImmediately(); }
         });
         ui = new SideKeyPlayerViewBuilder(
-                wc, d, batteryMode, accent, onAccent, surface, foreground, secondary,
+                wc, d, batteryMode, accent, onAccent, accent, foreground, secondary,
                 touchHandler, this::playing, () -> !expanded && !closing,
                 new SideKeyPlayerViewBuilder.Actions() {
                     @Override public void onToggleExpand() { safe(() -> expand(!expanded)); }
@@ -345,7 +350,12 @@ public final class SideKeyPlayerController {
         boolean changed = !TextUtils.equals(ui.title.getText(), displayTitle) || !TextUtils.equals(ui.artist.getText(), displayArtist);
         ui.title.setText(displayTitle);
         ui.artist.setText(displayArtist);
-        ui.art.setImageBitmap(md == null ? null : md.getDescription().getIconBitmap());
+        Bitmap nextArt = md == null ? null : md.getDescription().getIconBitmap();
+        if (nextArt != artwork) {
+            artwork = nextArt;
+            ui.art.setImageBitmap(artwork);
+            ui.host.setTint(SideKeyPlayerPalette.tint(artwork, accent));
+        }
         duration = md == null ? 0L : Math.max(0L, md.getLong(MediaMetadata.METADATA_KEY_DURATION));
         ui.previous.setEnabled(can(PlaybackState.ACTION_SKIP_TO_PREVIOUS));
         ui.next.setEnabled(can(PlaybackState.ACTION_SKIP_TO_NEXT));
@@ -383,12 +393,12 @@ public final class SideKeyPlayerController {
         Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         int rotation = display == null ? 0 : display.getRotation();
         float sizeProgress = ButtonMorph.springProgress(opening.value);
-        int width = dp(96f + 60f * sizeProgress);
-        int height = dp(118f + 160f * sizeProgress);
+        int width = dp(batteryMode ? 212f + 24f * sizeProgress : 248f + 30f * sizeProgress);
+        int height = dp(batteryMode ? 74f + 154f * sizeProgress : 177f + 84f * sizeProgress);
         SideKeyPlayerLayout.Bounds b = SideKeyPlayerLayout.place(
                 prefs.right[kind], prefs.y[kind], rotation,
                 metrics.getBounds().width(), metrics.getBounds().height(), width, height,
-                safe.left, safe.top, safe.right, safe.bottom, 0
+                safe.left, safe.top, safe.right, safe.bottom, dp(8f)
         );
         int x = Math.max(safe.left, Math.min(metrics.getBounds().width() - safe.right - b.width, b.x + Math.round(offsetX.value)));
         int y = Math.max(safe.top, Math.min(metrics.getBounds().height() - safe.bottom - b.height, b.y + Math.round(offsetY.value)));
@@ -424,12 +434,15 @@ public final class SideKeyPlayerController {
         applyBounds();
         if (expansion != lastExpansion) {
             lastExpansion = expansion;
-            int artSize = dp(40f + 12f * expansion);
+            int artSize = dp(42f + 4f * expansion);
             LinearLayout.LayoutParams artLp = (LinearLayout.LayoutParams) ui.art.getLayoutParams();
             if (artLp.width != artSize) { artLp.width = artLp.height = artSize; ui.art.setLayoutParams(artLp); }
             ui.header.setContentDescription(expanded ? SideKeyStrings.t("Collapse player", "Свернуть плеер") : SideKeyStrings.t("Expand player", "Развернуть плеер"));
-            ui.details.setVisibility(expansion > 0.01f ? View.VISIBLE : View.INVISIBLE);
-            ui.details.setImportantForAccessibility(expanded ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            boolean showDetails = !batteryMode || expansion > 0.01f;
+            ui.details.setVisibility(showDetails ? View.VISIBLE : View.INVISIBLE);
+            ui.sourceButton.setVisibility(expansion > 0.35f ? View.VISIBLE : View.GONE);
+            ui.details.setImportantForAccessibility(showDetails
+                    ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         }
         float artReveal = ButtonMorph.phase(appearance, 0.3f, 0.78f);
         float labelReveal = ButtonMorph.phase(appearance, 0.46f, 0.94f);
@@ -443,10 +456,10 @@ public final class SideKeyPlayerController {
         boolean closeEnabled = expanded && expansion > 0.78f;
         if (ui.close.isEnabled() != closeEnabled) ui.close.setEnabled(closeEnabled);
         ui.close.setAlpha(labelReveal * ButtonMorph.phase(expansion, 0.46f, 0.9f));
-        float detailsReveal = ButtonMorph.phase(expansion, 0.22f, 0.89f);
+        float detailsReveal = batteryMode ? ButtonMorph.phase(expansion, 0.22f, 0.89f) : 1f;
         ui.details.setAlpha(labelReveal * detailsReveal);
         ui.details.setTranslationY(dp(12f) * (1f - detailsReveal));
-        ui.transport.setAlpha(ButtonMorph.phase(expansion, 0.38f, 0.97f));
+        ui.transport.setAlpha(batteryMode ? 0f : labelReveal);
         ui.sourceButton.setAlpha(ButtonMorph.phase(expansion, 0.54f, 1f));
     }
 

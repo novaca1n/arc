@@ -34,6 +34,8 @@ public final class SideKeyReturnTarget {
                 && prefs != null
                 && prefs.enabled
                 && prefs.remap
+                && prefs.launcherReturn
+                && prefs.miniPlayer
                 && (kind != SideKeyConfig.ESSENTIAL || hasPlayerBinding(prefs));
     }
 

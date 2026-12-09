@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import dev.novacain.arc.sidekey.logic.ButtonMorph;
 import dev.novacain.arc.sidekey.logic.SideKeyReturnTarget;
 import dev.novacain.arc.sidekey.logic.SideKeySymbols;
+import dev.novacain.arc.sidekey.logic.ArcOverlayStyle;
 import dev.novacain.arc.sidekey.policy.SideKeyPolicyHooks;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
@@ -88,7 +89,8 @@ public final class SideKeyAppReturnHooks {
 
     public static void publishActive(Context c, SideKeyConfig p, ArcLogger logger) {
         try {
-            if (p == null || !p.enabled || !p.remap || !SideKeyReturnTarget.hasPlayerBinding(p)) return;
+            if (p == null || !p.enabled || !p.remap || !p.launcherReturn || !p.miniPlayer
+                    || !SideKeyReturnTarget.hasPlayerBinding(p)) return;
             MediaSessionManager mgr = c.getSystemService(MediaSessionManager.class);
             if (mgr == null) return;
             MediaController selected = null;
@@ -315,7 +317,7 @@ public final class SideKeyAppReturnHooks {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam p) {
                         if (XposedHelpers.getAdditionalInstanceField(p.thisObject, FIELD_TAG) != null) {
-                            p.setResult(1f);
+                            p.setResult(ArcOverlayStyle.returnOpacity((float) p.args[0], config.elasticity));
                         }
                     }
                 });

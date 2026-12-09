@@ -155,10 +155,6 @@ public final class SideKeyPolicyHooks {
         if (current != null) {
             current.updateConfig(next);
         }
-        long age = SystemClock.elapsedRealtime() - next.preview;
-        if (next.preview > 0 && age >= 0 && age < 1500) {
-            emit(next.previewKind, "preview", "", "");
-        }
     }
 
     private synchronized void initEngine(Context ctx) {

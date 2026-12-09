@@ -82,8 +82,8 @@ public final class SideKeyPlayerViewBuilder {
         card.setOnClickListener(v -> actions.onToggleExpand());
 
         header = new LinearLayout(c);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
 
         art = new ImageView(c);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -97,14 +97,15 @@ public final class SideKeyPlayerViewBuilder {
         labels = new LinearLayout(c);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setGravity(Gravity.CENTER);
-        title = text(c, 12f, foreground, true);
-        artist = text(c, 11f, secondary, false);
-        title.setGravity(Gravity.CENTER);
-        artist.setGravity(Gravity.CENTER);
+        title = text(c, batteryMode ? 22f : 15f, foreground, true);
+        artist = text(c, 12f, secondary, false);
+        title.setGravity(Gravity.START);
+        artist.setGravity(Gravity.START);
         labels.addView(title);
         labels.addView(artist);
-        LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(-1, -2);
-        labelsLp.topMargin = dp(6f, d);
+        LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        labelsLp.leftMargin = dp(11f, d);
+        labelsLp.rightMargin = dp(6f, d);
         header.addView(labels, labelsLp);
 
         wave = new SideKeyPlayerDrawables.WaveView(c, accent, d, isPlaying, isWaveAnimating);
@@ -118,8 +119,8 @@ public final class SideKeyPlayerViewBuilder {
         header.setOnClickListener(v -> actions.onToggleExpand());
         header.setOnTouchListener((v, e) -> touchHandler.handleGesture(c, e));
 
-        int padding = dp(8f, d);
-        headerBounds = new FrameLayout.LayoutParams(-1, dp(102f, d));
+        int padding = dp(12f, d);
+        headerBounds = new FrameLayout.LayoutParams(-1, dp(50f, d));
         headerBounds.setMargins(padding, padding, padding, 0);
         card.addView(header, headerBounds);
 
@@ -131,7 +132,7 @@ public final class SideKeyPlayerViewBuilder {
         seek.setProgressTintList(ColorStateList.valueOf(accent));
         seek.setThumbTintList(ColorStateList.valueOf(accent));
         seek.setContentDescription(SideKeyStrings.t("Track position", "Позиция трека"));
-        details.addView(seek, new LinearLayout.LayoutParams(-1, dp(batteryMode ? 40f : 32f, d)));
+        details.addView(seek, new LinearLayout.LayoutParams(-1, dp(28f, d)));
 
         LinearLayout times = new LinearLayout(c);
         elapsed = text(c, 11f, secondary, false);

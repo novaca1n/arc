@@ -55,6 +55,12 @@ public final class SideKeySymbols {
             List.of(new SymbolCandidate(LP_CLASS, "PRIVATE_FLAG_TRUSTED_OVERLAY", Collections.emptyList()))
     );
 
+    private static final SymbolTable LP_CAPTURE_EXCLUSION = new SymbolTable(
+            "android.view.WindowManager.LayoutParams.PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY",
+            Collections.emptyMap(),
+            List.of(new SymbolCandidate(LP_CLASS, "PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY", Collections.emptyList()))
+    );
+
     public static final SymbolTable LP_PRIVATE_FLAGS_FIELD = new SymbolTable(
             "android.view.WindowManager.LayoutParams.privateFlags",
             Collections.emptyMap(),
@@ -115,14 +121,18 @@ public final class SideKeySymbols {
         return 0x20000000;
     }
 
-    public static void addTrustedOverlayFlag(SymbolResolver resolver, WindowManager.LayoutParams params) {
-        int trusted = resolveTrustedOverlayFlag(resolver);
-        Field f = resolver.resolveField(LP_PRIVATE_FLAGS_FIELD, WindowManager.LayoutParams.class.getClassLoader(), null);
-        if (f != null) {
-            try {
-                f.setInt(params, f.getInt(params) | trusted);
-            } catch (Throwable ignored) {
-            }
+    /** WindowStateAnimator creates these surfaces with SurfaceControl.SKIP_SCREENSHOT. */
+    public static void configureOverlay(SymbolResolver resolver, WindowManager.LayoutParams params) {
+        ClassLoader loader = WindowManager.LayoutParams.class.getClassLoader();
+        Field field = resolver.resolveField(LP_PRIVATE_FLAGS_FIELD, loader, null);
+        Field exclusion = resolver.resolveField(LP_CAPTURE_EXCLUSION, loader, null);
+        if (field == null || exclusion == null) {
+            throw new IllegalStateException("Capture-excluded overlay unavailable");
+        }
+        try {
+            field.setInt(params, ArcOverlayStyle.captureExcludedFlags(field.getInt(params), resolveTrustedOverlayFlag(resolver), exclusion.getInt(null)));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot configure capture-excluded overlay", e);
         }
     }
 
