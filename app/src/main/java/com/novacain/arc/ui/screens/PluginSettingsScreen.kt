@@ -167,7 +167,7 @@ internal fun PluginSettingsScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = pluginId,
+                    text = if (pluginId == SIDEKEY_PLUGIN_ID) "Essential Key and side buttons" else pluginId,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -182,7 +182,7 @@ internal fun PluginSettingsScreen(
         }
 
         val manifest = record.arcPackage.manifest
-        if (manifest.description.isNotBlank()) {
+        if (pluginId != SIDEKEY_PLUGIN_ID && manifest.description.isNotBlank()) {
             Text(
                 text = manifest.description,
                 style = MaterialTheme.typography.bodyMedium,

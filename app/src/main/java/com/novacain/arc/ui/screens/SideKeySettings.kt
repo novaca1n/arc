@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -89,21 +90,15 @@ internal fun SideKeySettings(
     }
 
     val schema = installed.arcPackage.manifest.uiSchema
-    val switches = schema.filterIsInstance<UiSchemaItem.Toggle>()
     val actions = schema.filterIsInstance<UiSchemaItem.Select>()
+    var activeSlot by remember { mutableStateOf<UiSchemaItem.Select?>(null) }
     val masterKeys = setOf("enabled", "remap")
-    val primaryKeys = setOf("action_single", "action_double", "action_hold")
-    val feedback = switches.filterNot { it.key in masterKeys } + schema.filterIsInstance<UiSchemaItem.Slider>()
-    val update: (String) -> Unit = { next ->
-        val changed = JSONObject(next)
-        onEditPrefs { latest ->
-            for (key in changed.keys()) {
-                if (prefs.opt(key) != changed.opt(key)) latest.put(key, changed.get(key))
-            }
-        }
+    val switches = schema.filterIsInstance<UiSchemaItem.Toggle>().filter { it.key in masterKeys }
+    val colors = MaterialTheme.colorScheme
+    for (switch in switches) {
+        val checked = prefs.optBoolean(switch.key, legacy?.optBoolean(switch.key, switch.defaultValue) ?: switch.defaultValue)
+        SideKeySwitch(switch.title, checked) { next -> onEditPrefs { it.put(switch.key, next) } }
     }
-
-    UiSchemaRenderer(switches.filter { it.key in masterKeys }, rawJson, update, onTriggerAction = {})
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(22.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -111,7 +106,7 @@ internal fun SideKeySettings(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Essential Key", style = MaterialTheme.typography.titleMedium)
+                Text("Essential Key", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                 Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(
@@ -130,21 +125,33 @@ internal fun SideKeySettings(
         }
     }
 
-    SideKeySection("Press actions", actions.filter { it.key in primaryKeys }, rawJson, update)
-    SideKeySection("Extra gestures", actions.filterNot { it.key in primaryKeys }, rawJson, update)
-    SideKeySection("Feedback", feedback, rawJson, update)
-}
+    fun selectedFor(slot: UiSchemaItem.Select): String {
+        val slotIndex = listOf("action_single", "action_double", "action_hold", "action_triple", "action_tap_hold")
+            .indexOf(slot.key)
+        val old = legacy?.optJSONArray("bindings")?.optJSONObject(slotIndex)?.optString("action", slot.defaultValue)
+        return prefs.optString(slot.key, old ?: slot.defaultValue)
+    }
 
-@Composable
-private fun SideKeySection(
-    title: String,
-    items: List<UiSchemaItem>,
-    rawJson: String,
-    onUpdate: (String) -> Unit,
-) {
-    if (items.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 8.dp))
-        UiSchemaRenderer(items, rawJson, onUpdate, onTriggerAction = {})
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        actions.forEachIndexed { index, slot ->
+            if (index == 0 || slot.key == "action_triple") {
+                SideKeyHeading(if (index == 0) "Press actions" else "Extra gestures")
+            }
+            SideKeyActionRow(slot.title, sideKeyAction(selectedFor(slot))) { activeSlot = slot }
+        }
+    }
+
+    SideKeyCalibration(prefs, legacy, installed.enabled, onEditPrefs)
+    activeSlot?.let { slot ->
+        SideKeyActionPicker(
+            title = slot.title,
+            options = slot.options.map { sideKeyAction(it.value) },
+            selected = selectedFor(slot),
+            onSelect = { key ->
+                onEditPrefs { it.put(slot.key, key) }
+                activeSlot = null
+            },
+            onDismiss = { activeSlot = null },
+        )
     }
 }
