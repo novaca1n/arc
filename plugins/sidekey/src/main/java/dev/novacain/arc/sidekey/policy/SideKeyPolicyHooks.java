@@ -26,6 +26,7 @@ import java.util.concurrent.Executors;
 
 import dev.novacain.arc.sidekey.logic.SideKeyGesture;
 import dev.novacain.arc.sidekey.logic.SideKeySymbols;
+import dev.novacain.arc.sidekey.prefs.SideKeyBinding;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
 /**
@@ -33,6 +34,8 @@ import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
  * All IPC / pref writes run off the key-intercept thread; all hook exceptions are caught and logged.
  */
 public final class SideKeyPolicyHooks {
+    // WindowManagerPolicyConstants.FLAG_INJECTED in the Galaga policy callback.
+    private static final int POLICY_FLAG_INJECTED = 0x01000000;
     public static final String EVENT_ACTION = "dev.novacain.arc.SIDE_KEY_EVENT";
     public static final String SENDER_PERMISSION = "android.permission.INTERNAL_SYSTEM_WINDOW";
     public static final String EXTRA_PROTOCOL = "protocol";
@@ -48,6 +51,7 @@ public final class SideKeyPolicyHooks {
 
     private volatile SideKeyPolicyEngine engine;
     private volatile Context policyContext;
+    private volatile int bootCount = -1;
     private volatile KeyEvent lastTemplate;
     private volatile Object inputManager;
     private volatile Method injectMethod;
@@ -75,8 +79,9 @@ public final class SideKeyPolicyHooks {
                 Class<?>[] params = method.getParameterTypes();
                 if (!"interceptKeyBeforeQueueing".equals(method.getName())
                         || method.getReturnType() != int.class
-                        || params.length == 0
-                        || params[0] != KeyEvent.class) {
+                        || params.length != 2
+                        || params[0] != KeyEvent.class
+                        || params[1] != int.class) {
                     continue;
                 }
                 XposedBridge.hookMethod(method, new XC_MethodHook() {
@@ -84,8 +89,10 @@ public final class SideKeyPolicyHooks {
                     protected void beforeHookedMethod(MethodHookParam param) {
                         try {
                             SideKeyPolicyEngine current = engine;
-                            if (current == null || !(param.args[0] instanceof KeyEvent event)) return;
-                            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                            if (current == null || !(param.args[0] instanceof KeyEvent event)
+                                    || ((int) param.args[1] & POLICY_FLAG_INJECTED) != 0) return;
+                            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
+                                    && current.currentConfig().matches(event.getKeyCode(), event.getScanCode())) {
                                 lastTemplate = new KeyEvent(event);
                             }
                             boolean consumed = current.handleKey(
@@ -98,7 +105,7 @@ public final class SideKeyPolicyHooks {
                                     event.getDownTime(),
                                     SystemClock.uptimeMillis(),
                                     SystemClock.elapsedRealtime(),
-                                    readBootCount(policyContext),
+                                    bootCount,
                                     event.isCanceled()
                             );
                             if (consumed) {
@@ -142,7 +149,7 @@ public final class SideKeyPolicyHooks {
         }
     }
 
-    public void onPrefsChanged(PluginPrefs prefs) {
+    public synchronized void onPrefsChanged(PluginPrefs prefs) {
         SideKeyConfig next = SideKeyConfig.fromPrefs(prefs);
         SideKeyPolicyEngine current = engine;
         if (current != null) {
@@ -154,10 +161,11 @@ public final class SideKeyPolicyHooks {
         }
     }
 
-    private void initEngine(Context ctx) {
+    private synchronized void initEngine(Context ctx) {
         if (engine != null || ctx == null) return;
         try {
             policyContext = ctx;
+            bootCount = readBootCount(ctx);
             resolveInputInjection(ctx);
             final Runnable[] timerRef = new Runnable[1];
             final Runnable[] watchdogRef = new Runnable[1];
@@ -194,10 +202,14 @@ public final class SideKeyPolicyHooks {
                         }
 
                         @Override
-                        public void onLearned(SideKeyConfig learnedConfig) {
+                        public void onLearned(SideKeyBinding binding) {
                             bgExecutor.execute(() -> {
                                 try {
-                                    SideKeyConfig.writeToPrefs(arcContext.getPrefs(), learnedConfig);
+                                    if (arcContext.getPrefs().putString(SideKeyBinding.PREF_KEY, binding.encode())) {
+                                        SideKeyPolicyHooks.this.emit(SideKeyConfig.ESSENTIAL, "learned", "", "");
+                                    } else {
+                                        logger.w("sidekey: provider rejected learned key", null);
+                                    }
                                 } catch (Throwable t) {
                                     logger.e("sidekey: failed to persist learned key", t);
                                 }
@@ -220,6 +232,13 @@ public final class SideKeyPolicyHooks {
             };
             watchdogRef[0] = created::onWatchdogTimeout;
             engine = created;
+            if (bootCount >= 0) {
+                bgExecutor.execute(() -> {
+                    if (!arcContext.getPrefs().putString(SideKeyBinding.POLICY_BOOT_KEY, Integer.toString(bootCount))) {
+                        logger.w("sidekey: could not report policy readiness", null);
+                    }
+                });
+            }
             logger.i("sidekey: policy engine initialized (replayReady=" + (injectMethod != null) + ")");
         } catch (Throwable t) {
             logger.e("sidekey: policy init failed", t);

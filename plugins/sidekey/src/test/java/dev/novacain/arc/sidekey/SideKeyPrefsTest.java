@@ -9,6 +9,7 @@ import org.junit.Test;
 import java.util.Arrays;
 import java.util.Map;
 
+import dev.novacain.arc.sidekey.prefs.SideKeyBinding;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
 import static org.junit.Assert.*;
@@ -149,5 +150,26 @@ public class SideKeyPrefsTest {
         assertEquals(0.80f, cfg.elasticity, 0.001f);
         assertEquals("player", cfg.actions[0]);
         assertTrue(cfg.custom());
+    }
+
+    @Test public void persistedBindingClearsOnlyItsOwnLearningRequest() {
+        var binding = new SideKeyBinding(24, 13_000L, KeyEvent.KEYCODE_UNKNOWN, 250);
+        var prefs = new MapPluginPrefs(Map.of(
+                "learn_until", 13_000L,
+                "learn_boot", 24,
+                "key_code", KeyEvent.KEYCODE_F12,
+                "scan_code", 88,
+                SideKeyBinding.PREF_KEY, binding.encode()
+        ));
+        var config = SideKeyConfig.fromPrefs(prefs);
+        assertTrue(config.matches(KeyEvent.KEYCODE_UNKNOWN, 250));
+        assertEquals(0L, config.learnUntil);
+
+        var newer = SideKeyConfig.fromPrefs(new MapPluginPrefs(Map.of(
+                "learn_until", 14_000L, "learn_boot", 24,
+                SideKeyBinding.PREF_KEY, binding.encode()
+        )));
+        assertEquals(14_000L, newer.learnUntil);
+        assertTrue(newer.matches(KeyEvent.KEYCODE_UNKNOWN, 250));
     }
 }

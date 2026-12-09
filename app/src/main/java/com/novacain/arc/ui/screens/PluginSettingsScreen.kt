@@ -5,7 +5,6 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -289,49 +288,13 @@ internal fun PluginSettingsScreen(
         }
 
         if (pluginId == SIDEKEY_PLUGIN_ID) {
-            val sidekeyObj = remember(rawJson) {
-                runCatching { if (rawJson.isBlank()) JSONObject() else JSONObject(rawJson) }
-                    .getOrElse { JSONObject() }
-            }
-            val keyCode = sidekeyObj.optInt("key_code", -1)
-            val scanCode = sidekeyObj.optInt("scan_code", 0)
-            val learned = keyCode >= 0 && scanCode > 0
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = colors.surfaceContainerHigh,
-                shape = RoundedCornerShape(22.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("Essential Key binding", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = if (learned) {
-                            "Bound to hardware key (keyCode=$keyCode, scanCode=$scanCode)."
-                        } else {
-                            "Not bound yet. Enable SideKey, tap Learn, then press the Essential Key."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                    Button(onClick = {
-                        val bootCount = runCatching {
-                            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
-                        }.getOrDefault(0)
-                        val until = SystemClock.elapsedRealtime() + 12_000L
-                        val nextObj = runCatching {
-                            if (rawJson.isBlank()) JSONObject() else JSONObject(rawJson)
-                        }.getOrElse { JSONObject() }
-                        nextObj.put("learn_until", until)
-                        nextObj.put("learn_boot", bootCount)
-                        updateJson(nextObj.toString())
-                        onShowMessage("Press the Essential Key within 12 seconds")
-                    }) {
-                        Text(if (learned) "Re-learn Essential Key" else "Learn Essential Key")
-                    }
-                }
-            }
+            SideKeySettings(
+                installed = record,
+                rawJson = rawJson,
+                onReadPrefs = { rawJson = pluginStore.getPrefsJson(pluginId) },
+                onEditPrefs = { edit -> rawJson = pluginStore.editPrefsJson(pluginId, edit) },
+            )
+            return@Column
         }
 
         UiSchemaRenderer(

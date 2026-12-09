@@ -181,6 +181,12 @@ class PluginStore(
         appContext.contentResolver.notifyChange(ArcUris.prefsUri(pluginId), null)
     }
 
+    fun editPrefsJson(pluginId: String, edit: (JSONObject) -> Unit): String = synchronized(storeLock) {
+        val prefs = JSONObject(getPrefsJson(pluginId))
+        edit(prefs)
+        prefs.toString().also { savePrefsJson(pluginId, it) }
+    }
+
     fun updatePrefString(pluginId: String, key: String, value: String?) = synchronized(storeLock) {
         require(PrefsAccess.isValidPluginId(pluginId) && PrefsAccess.isValidPrefKey(key)) {
             "Invalid pref target '$pluginId/$key'"

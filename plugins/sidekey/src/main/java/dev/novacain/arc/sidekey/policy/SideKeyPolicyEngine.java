@@ -3,6 +3,7 @@ package dev.novacain.arc.sidekey.policy;
 import android.view.KeyEvent;
 
 import dev.novacain.arc.sidekey.logic.SideKeyGesture;
+import dev.novacain.arc.sidekey.prefs.SideKeyBinding;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
 /**
@@ -22,7 +23,7 @@ public final class SideKeyPolicyEngine {
         void cancelTimer();
         void scheduleWatchdog(long delayMs);
         void cancelWatchdog();
-        void onLearned(SideKeyConfig learnedConfig);
+        void onLearned(SideKeyBinding binding);
         void performAction(SideKeyGesture.Gesture gesture, SideKeyConfig snapshot);
     }
 
@@ -35,6 +36,8 @@ public final class SideKeyPolicyEngine {
     private long consumedDown = -1L;
     private int consumedCode;
     private int consumedScan;
+    private int consumedDevice;
+    private SideKeyBinding claimedBinding;
 
     public SideKeyPolicyEngine(
             SideKeyConfig initialConfig,
@@ -54,8 +57,6 @@ public final class SideKeyPolicyEngine {
         synchronized (lock) {
             gesture.cancel();
             callbacks.cancelTimer();
-            callbacks.cancelWatchdog();
-            consumedDown = -1L;
             config = safe;
         }
     }
@@ -122,7 +123,8 @@ public final class SideKeyPolicyEngine {
         synchronized (lock) {
             boolean retained = consumedDown == downTime
                     && consumedCode == keyCode
-                    && consumedScan == scanCode;
+                    && consumedScan == scanCode
+                    && consumedDevice == deviceId;
             if (up && retained) {
                 consumedDown = -1L;
                 callbacks.cancelWatchdog();
@@ -136,27 +138,30 @@ public final class SideKeyPolicyEngine {
                 return true;
             }
             if (down && retained) return true;
+            p = config;
             if (!p.enabled) return false;
 
             if (elapsedRealtimeMs < p.learnUntil
                     && (p.learnUntil - elapsedRealtimeMs) <= 15_000L
-                    && p.learnBoot == currentBoot
+                    && currentBoot >= 0 && p.learnBoot == currentBoot
+                    && (claimedBinding == null || !claimedBinding.fulfills(currentBoot, p.learnUntil))
                     && down
                     && repeatCount == 0
+                    && scanCode == SideKeyBinding.GALAGA_SCAN_CODE
                     && SideKeyConfig.bindable(keyCode, scanCode, deviceId)) {
+                claimedBinding = new SideKeyBinding(currentBoot, p.learnUntil, keyCode, scanCode);
                 SideKeyConfig learned = p.copy();
                 learned.keyCode = keyCode;
                 learned.scanCode = scanCode;
                 learned.learnUntil = 0L;
                 config = learned;
                 gesture.cancel();
-                retain(downTime, keyCode, scanCode);
-                callbacks.onLearned(learned);
-                callbacks.emit(SideKeyConfig.ESSENTIAL, "learned", "", "");
+                retain(downTime, keyCode, scanCode, deviceId);
+                callbacks.onLearned(claimedBinding);
                 return true;
             }
 
-            if (!p.matches(keyCode, scanCode)) return false;
+            if (deviceId < 0 || !p.matches(keyCode, scanCode)) return false;
 
             if (p.feedback && (up || repeatCount == 0)) {
                 callbacks.emit(SideKeyConfig.ESSENTIAL, down ? "down" : "up", "", "");
@@ -173,7 +178,7 @@ public final class SideKeyPolicyEngine {
                     );
                 }
                 gesture.down(uptimeMs);
-                retain(downTime, keyCode, scanCode);
+                retain(downTime, keyCode, scanCode, deviceId);
                 scheduleNextTimer(uptimeMs);
                 return true;
             }
@@ -181,10 +186,11 @@ public final class SideKeyPolicyEngine {
         }
     }
 
-    private void retain(long downTime, int keyCode, int scanCode) {
+    private void retain(long downTime, int keyCode, int scanCode, int deviceId) {
         consumedDown = downTime;
         consumedCode = keyCode;
         consumedScan = scanCode;
+        consumedDevice = deviceId;
         callbacks.cancelWatchdog();
         callbacks.scheduleWatchdog(WATCHDOG_TIMEOUT_MS);
     }

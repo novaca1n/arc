@@ -185,12 +185,15 @@ public final class SideKeyConfig {
                 }
             }
         }
+        SideKeyBinding binding = SideKeyBinding.parse(prefs.getString(SideKeyBinding.PREF_KEY, null));
+        if (binding != null) {
+            cfg.keyCode = binding.keyCode();
+            cfg.scanCode = binding.scanCode();
+            if (binding.fulfills(cfg.learnBoot, cfg.learnUntil)) {
+                cfg.learnUntil = 0L;
+            }
+        }
         return cfg;
-    }
-
-    public static boolean writeToPrefs(PluginPrefs prefs, SideKeyConfig config) {
-        if (prefs == null || config == null) return false;
-        return prefs.putString(PREF_JSON_KEY, config.toJson());
     }
 
     public static SideKeyConfig fromJson(String json) {

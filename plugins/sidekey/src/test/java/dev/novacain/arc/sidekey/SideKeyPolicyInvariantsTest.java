@@ -9,6 +9,7 @@ import java.util.List;
 
 import dev.novacain.arc.sidekey.logic.SideKeyGesture;
 import dev.novacain.arc.sidekey.policy.SideKeyPolicyEngine;
+import dev.novacain.arc.sidekey.prefs.SideKeyBinding;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
 import static org.junit.Assert.*;
@@ -17,6 +18,7 @@ public class SideKeyPolicyInvariantsTest {
     private static final class RecordingCallbacks implements SideKeyPolicyEngine.Callbacks {
         final List<String> emitted = new ArrayList<>();
         final List<SideKeyGesture.Gesture> performed = new ArrayList<>();
+        final List<SideKeyBinding> learned = new ArrayList<>();
         long lastWatchdogDelay = -1;
         int watchdogCancels;
 
@@ -27,7 +29,7 @@ public class SideKeyPolicyInvariantsTest {
         @Override public void cancelTimer() {}
         @Override public void scheduleWatchdog(long delayMs) { lastWatchdogDelay = delayMs; }
         @Override public void cancelWatchdog() { watchdogCancels++; }
-        @Override public void onLearned(SideKeyConfig learnedConfig) {}
+        @Override public void onLearned(SideKeyBinding binding) { learned.add(binding); }
         @Override public void performAction(SideKeyGesture.Gesture gesture, SideKeyConfig snapshot) {
             performed.add(gesture);
         }
@@ -105,5 +107,32 @@ public class SideKeyPolicyInvariantsTest {
 
         engine.onWatchdogTimeout();
         assertFalse(engine.isConsumed());
+    }
+
+    @Test public void learningOnlyAcceptsPhysicalEssentialKeyInTheCurrentBootWindow() {
+        RecordingCallbacks callbacks = new RecordingCallbacks();
+        SideKeyConfig prefs = new SideKeyConfig();
+        prefs.enabled = true;
+        prefs.learnUntil = 13_000L;
+        prefs.learnBoot = 4;
+        SideKeyPolicyEngine engine = new SideKeyPolicyEngine(prefs, 300, 500, true, callbacks);
+        int code = KeyEvent.KEYCODE_UNKNOWN;
+        int scan = SideKeyBinding.GALAGA_SCAN_CODE;
+
+        assertFalse(engine.handleKey(KeyEvent.ACTION_DOWN, code, scan, 4, 0, 0, 1000, 1000, 1000, 3, false));
+        assertFalse(engine.handleKey(KeyEvent.ACTION_DOWN, code, scan, 4, 0, 0, 1000, 1000, 13000, 4, false));
+        assertFalse(engine.handleKey(KeyEvent.ACTION_DOWN, code, scan, -1, 0, 0, 1000, 1000, 1000, 4, false));
+        assertFalse(engine.handleKey(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_F12, 88, 4, 0, 0, 1000, 1000, 1000, 4, false));
+
+        assertTrue(engine.handleKey(KeyEvent.ACTION_DOWN, code, scan, 4, 0, 0, 1000, 1000, 1000, 4, false));
+        assertEquals(List.of(new SideKeyBinding(4, 13_000L, code, scan)), callbacks.learned);
+
+        // A refresh may still contain the request while the background write is in flight.
+        engine.updateConfig(prefs);
+        assertFalse(engine.handleKey(KeyEvent.ACTION_UP, code, scan, 5, 0, 0, 1000, 1050, 1050, 4, false));
+        assertTrue(engine.handleKey(KeyEvent.ACTION_UP, code, scan, 4, 0, 0, 1000, 1050, 1050, 4, false));
+        assertFalse(engine.handleKey(KeyEvent.ACTION_DOWN, code, scan, 4, 0, 0, 1200, 1200, 1200, 4, false));
+        assertEquals(1, callbacks.learned.size());
+        assertTrue(callbacks.performed.isEmpty());
     }
 }

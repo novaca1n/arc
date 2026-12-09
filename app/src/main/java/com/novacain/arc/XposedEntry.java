@@ -95,17 +95,18 @@ public final class XposedEntry implements IXposedHookZygoteInit, IXposedHookLoad
                 return;
             }
             installSystemServerCrashSafeguard(guard);
-        } else {
-            boolean allowed = guard.enterHost(
-                    hostPkg,
-                    hostProc,
-                    (delayMs, task) -> new Handler(Looper.getMainLooper()).postDelayed(task, delayMs),
-                    event -> notifySafeMode(hostPkg, event)
-            );
-            if (!allowed) {
-                XposedBridge.log("arc: safe mode active for " + hostPkg + ", hooks disabled");
-                return;
-            }
+            hookSystemServerStartup(hostProc, lpparam.classLoader, guard);
+            return;
+        }
+        boolean allowed = guard.enterHost(
+                hostPkg,
+                hostProc,
+                (delayMs, task) -> new Handler(Looper.getMainLooper()).postDelayed(task, delayMs),
+                event -> notifySafeMode(hostPkg, event)
+        );
+        if (!allowed) {
+            XposedBridge.log("arc: safe mode active for " + hostPkg + ", hooks disabled");
+            return;
         }
 
         final AtomicBoolean attached = new AtomicBoolean(false);
@@ -120,13 +121,34 @@ public final class XposedEntry implements IXposedHookZygoteInit, IXposedHookLoad
                 XC_MethodHook.Unhook handle = attachUnhook.getAndSet(null);
                 if (handle != null) handle.unhook();
                 scheduleAliveReport(context);
-                if ("android".equals(hostPkg)) {
-                    loadSystemServerPluginsAsync(context, hostPkg, hostProc, lpparam.classLoader, guard);
-                } else {
-                    loadHostPlugins(context, hostPkg, hostProc, lpparam.classLoader, guard);
-                }
+                loadHostPlugins(context, hostPkg, hostProc, lpparam.classLoader, guard);
             }
         }));
+    }
+
+    private static void hookSystemServerStartup(String hostProc, ClassLoader hostClassLoader, Guard guard) {
+        try {
+            Class<?> systemServer = XposedHelpers.findClass("com.android.server.SystemServer", hostClassLoader);
+            AtomicBoolean started = new AtomicBoolean(false);
+            var hooks = XposedBridge.hookAllMethods(systemServer, "startOtherServices", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.hasThrowable()) return;
+                    try {
+                        Object context = XposedHelpers.getObjectField(param.thisObject, "mSystemContext");
+                        if (context instanceof Context ctx && started.compareAndSet(false, true)) {
+                            scheduleAliveReport(ctx);
+                            loadSystemServerPluginsAsync(ctx, "android", hostProc, hostClassLoader, guard);
+                        }
+                    } catch (Throwable t) {
+                        XPOSED_LOGGER.e("system_server bootstrap failed", t);
+                    }
+                }
+            });
+            if (hooks.isEmpty()) XPOSED_LOGGER.w("system_server startup hook missing", null);
+        } catch (Throwable t) {
+            XPOSED_LOGGER.e("system_server startup hook failed", t);
+        }
     }
 
     private static void loadSystemServerPluginsAsync(
