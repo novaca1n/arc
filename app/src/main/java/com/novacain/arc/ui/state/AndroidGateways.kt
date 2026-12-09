@@ -6,6 +6,9 @@ import com.novacain.arc.BuildConfig
 import com.novacain.arc.core.device.DeviceProfiles
 import com.novacain.arc.core.ipc.PluginStore
 import com.novacain.arc.core.patch.Alive
+import com.novacain.arc.core.patch.InjectorDetection
+import com.novacain.arc.core.patch.InjectorMode
+import com.novacain.arc.core.patch.PatchOutcome
 import com.novacain.arc.core.patch.Patcher
 import com.novacain.arc.core.patch.VectorCli
 import com.novacain.arc.core.patch.WindowBlurModuleManager
@@ -96,13 +99,18 @@ class AndroidHomeGateway(private val services: AndroidArcServices) : HomeGateway
     override suspend fun loadSnapshot(): HomeSnapshot = withContext(Dispatchers.IO) {
         val local = loadLocalSnapshot()
         val rootProbe = RootShell.su("id -u")
-        val rootOk = rootProbe is RootResult.Ok && rootProbe.out.trim() == "0"
+        val rootOk = rootProbe is RootResult.Ok && rootProbe.rc == 0 && rootProbe.out.trim() == "0"
         if (!rootOk) {
             runCatching { Log.w("ArcPatcher", "loadSnapshot root unavailable: $rootProbe") }
-            return@withContext local
+            return@withContext local.copy(rootGranted = false)
         }
 
-        val patchEnabled = VectorCli.isEnabled(Patcher.CORE_PKG)
+        val injector = InjectorDetection.detect()
+        val patchEnabled = if (injector == InjectorMode.VECTOR) VectorCli.isEnabled(Patcher.CORE_PKG) else null
+        val hooksAlive = if (injector == InjectorMode.LSPOSED) {
+            val ctx = services.appContext
+            Alive.DEFAULT_PKGS.all { Alive.isCurrent(ctx, it, RootShell.su("pidof $it"), 0L) }
+        } else local.hooksAlive
         val scopeTargets = Patcher.scopeForPlugins(services.pluginStore)
         val safeEvents = Patcher.safeModeEvents(scopeTargets).orEmpty()
         val killSwitch = Patcher.systemServerKillSwitchStatus()
@@ -110,19 +118,21 @@ class AndroidHomeGateway(private val services: AndroidArcServices) : HomeGateway
 
         local.copy(
             patchEnabled = patchEnabled,
+            hooksAlive = hooksAlive,
+            rootGranted = true,
+            injectorMode = injector,
             safeModeEvents = safeEvents,
             systemServerKillSwitch = killSwitch,
             windowBlurStatus = blurStatus,
         )
     }
 
-    override suspend fun runPatch(onStep: suspend (String) -> Unit): Boolean =
+    override suspend fun runPatch(onStep: suspend (String) -> Unit): PatchOutcome =
         withContext(Dispatchers.IO) { Patcher.patch(services.appContext, onStep) }
 
-    override suspend fun runUnpatch(onStep: suspend (String) -> Unit): Boolean =
+    override suspend fun runUnpatch(onStep: suspend (String) -> Unit): PatchOutcome =
         withContext(Dispatchers.IO) {
-            services.lockscreenClocks.retire { }
-            Patcher.unpatch(services.appContext, onStep)
+            Patcher.unpatch(services.appContext, onStep) { services.lockscreenClocks.retire { } }
         }
 
     override suspend fun restartSystemUi(): Boolean =

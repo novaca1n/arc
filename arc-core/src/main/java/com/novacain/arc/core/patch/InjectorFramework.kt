@@ -2,6 +2,7 @@ package com.novacain.arc.core.patch
 
 import com.novacain.arc.core.root.RootResult
 import com.novacain.arc.core.root.RootShell
+import com.novacain.arc.core.root.succeeded
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -16,6 +17,29 @@ interface InjectorFramework {
     suspend fun logsSince(bootTime: Long): List<String>
 }
 
+enum class InjectorMode {
+    VECTOR,
+    LSPOSED,
+    UNAVAILABLE,
+}
+
+object InjectorDetection {
+    private const val MODULES = "/data/adb/modules"
+    internal const val VECTOR_CLI = "$MODULES/zygisk_vector/cli"
+
+    private val lsposedProbe = listOf("zygisk_lsposed", "riru_lsposed", "lsposed")
+        .joinToString(" || ") { id ->
+            val dir = "$MODULES/$id"
+            "(test -f $dir/module.prop && test ! -e $dir/disable && test ! -e $dir/remove)"
+        }
+
+    suspend fun detect(run: suspend (String) -> RootResult = { RootShell.su(it) }): InjectorMode = when {
+        run("test -x $VECTOR_CLI").succeeded() -> InjectorMode.VECTOR
+        run(lsposedProbe).succeeded() -> InjectorMode.LSPOSED
+        else -> InjectorMode.UNAVAILABLE
+    }
+}
+
 fun parseScopeLines(out: String): List<String> = out.lineSequence()
     .mapNotNull { line ->
         val parts = line.trim().split(Regex("\\s+"))
@@ -26,7 +50,7 @@ fun parseScopeLines(out: String): List<String> = out.lineSequence()
 
 object VectorCli : InjectorFramework {
     override val name = "Vector"
-    private const val CLI = "/data/adb/modules/zygisk_vector/cli"
+    private const val CLI = InjectorDetection.VECTOR_CLI
 
     override suspend fun detect(): Boolean {
         val r = RootShell.su("test -x $CLI")

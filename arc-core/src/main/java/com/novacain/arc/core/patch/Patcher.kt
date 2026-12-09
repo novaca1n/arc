@@ -18,7 +18,10 @@ data class SystemServerKillSwitchStatus(
     val reason: String? = null,
 )
 
+enum class PatchOutcome { SUCCESS, MANUAL_SETUP, FAILED }
+
 object Patcher {
+    const val ROOT_GRANTED_STEP = "Root granted"
     const val CORE_PKG = "com.novacain.arc"
     val BASE_TARGETS = listOf("com.android.systemui", "com.nothing.launcher", "com.android.settings")
 
@@ -101,66 +104,84 @@ object Patcher {
     private suspend fun runRoot(cmd: String, transport: RootTransport?): RootResult =
         if (transport != null) transport.execute(cmd, RootShell.DEFAULT_TIMEOUT_MS) else RootShell.su(cmd)
 
-    suspend fun preflight(step: suspend (String) -> Unit): String? {
+    private suspend fun preflight(step: suspend (String) -> Unit): InjectorMode {
         safeLogD("preflight start")
-        when (val r = RootShell.su("id -u")) {
-            is RootResult.Ok -> if (r.rc != 0 || r.out.trim() != "0") return "Root access denied"
-            is RootResult.Fail -> return failText(r)
+        val rootError = when (val r = RootShell.su("id -u")) {
+            is RootResult.Ok -> if (r.rc == 0 && r.out.trim() == "0") null else "Root access denied"
+            is RootResult.Fail -> failText(r)
         }
-        step("Root granted")
-        if (!framework.detect()) return "Vector CLI not found"
-        step("Vector is in place")
-        return null
+        if (rootError != null) {
+            step(rootError)
+            return InjectorMode.UNAVAILABLE
+        }
+        step(ROOT_GRANTED_STEP)
+        return InjectorDetection.detect().also {
+            when (it) {
+                InjectorMode.VECTOR -> step("Vector is in place")
+                InjectorMode.LSPOSED -> step("Standard LSPosed detected")
+                InjectorMode.UNAVAILABLE -> step("No supported injector detected. Check that Vector or LSPosed is enabled.")
+            }
+        }
     }
 
-    suspend fun patch(ctx: Context, step: suspend (String) -> Unit): Boolean {
+    suspend fun patch(ctx: Context, step: suspend (String) -> Unit): PatchOutcome {
         safeLogD("patch start")
-        preflight(step)?.let {
-            safeLogW("patch preflight failed: $it")
-            step(it)
-            return false
+        val mode = preflight(step)
+        if (mode == InjectorMode.UNAVAILABLE) return PatchOutcome.FAILED
+        val scope = scopeForPlugins(PluginStore(ctx))
+        if (mode == InjectorMode.LSPOSED) {
+            step("Enable arc in LSPosed Manager and select these scopes: ${scope.joinToString(", ")}.")
+            return PatchOutcome.MANUAL_SETUP
         }
         val r = framework.enable(CORE_PKG)
         if (!r.succeeded()) {
             step("Enable failed: ${failText(r)}")
-            return false
+            return PatchOutcome.FAILED
         }
         step("Module enabled in Vector")
 
-        val scope = scopeForPlugins(PluginStore(ctx))
         val r2 = framework.setScope(CORE_PKG, scope)
         if (!r2.succeeded()) {
             step("Set scope failed: ${failText(r2)}")
-            return false
+            return PatchOutcome.FAILED
         }
         step("Scope set: ${scope.joinToString(", ")}")
 
         if (!Alive.clear(ctx)) {
             step("Failed to clear Alive markers")
-            return false
+            return PatchOutcome.FAILED
         }
-        return restartTarget(ctx, "com.android.settings", clearGuard = true, step = step)
+        return if (restartTarget(ctx, "com.android.settings", clearGuard = true, step = step)) {
+            PatchOutcome.SUCCESS
+        } else PatchOutcome.FAILED
     }
 
-    suspend fun unpatch(ctx: Context, step: suspend (String) -> Unit): Boolean {
+    suspend fun unpatch(
+        ctx: Context,
+        step: suspend (String) -> Unit,
+        beforeDisable: suspend () -> Unit,
+    ): PatchOutcome {
         safeLogD("unpatch start")
-        preflight(step)?.let {
-            safeLogW("unpatch preflight failed: $it")
-            step(it)
-            return false
+        when (preflight(step)) {
+            InjectorMode.UNAVAILABLE -> return PatchOutcome.FAILED
+            InjectorMode.LSPOSED -> {
+                step("Disable arc in LSPosed Manager.")
+                return PatchOutcome.MANUAL_SETUP
+            }
+            InjectorMode.VECTOR -> beforeDisable()
         }
         val r = framework.disable(CORE_PKG)
         if (!r.succeeded()) {
             step("Disable failed: ${failText(r)}")
-            return false
+            return PatchOutcome.FAILED
         }
         step("Module disabled in Vector")
-        if (!Alive.clear(ctx)) return false
+        if (!Alive.clear(ctx)) return PatchOutcome.FAILED
         var complete = true
         for (pkg in listOf("com.android.settings", "com.nothing.launcher")) {
             if (!restartTarget(ctx, pkg, clearGuard = false, step = step)) complete = false
         }
-        return complete
+        return if (complete) PatchOutcome.SUCCESS else PatchOutcome.FAILED
     }
 
     internal fun stopCommandForTarget(pkg: String): String {
@@ -232,7 +253,4 @@ object Patcher {
         runCatching { Log.d(TAG, msg) }
     }
 
-    private fun safeLogW(msg: String) {
-        runCatching { Log.w(TAG, msg) }
-    }
 }

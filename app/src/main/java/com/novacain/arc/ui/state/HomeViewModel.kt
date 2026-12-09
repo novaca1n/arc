@@ -1,5 +1,7 @@
 package com.novacain.arc.ui.state
 
+import com.novacain.arc.core.patch.PatchOutcome
+import com.novacain.arc.core.patch.Patcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +20,8 @@ class HomeViewModel(
     private fun applySnapshot(snapshot: HomeSnapshot, preserveRemoteIfNull: Boolean = false) {
         _state.update { current ->
             current.copy(
+                rootGranted = if (current.busy && current.rootGranted) true else snapshot.rootGranted ?: current.rootGranted,
+                injectorMode = if (preserveRemoteIfNull) current.injectorMode else snapshot.injectorMode,
                 deviceLine = snapshot.deviceLine,
                 versionLine = snapshot.versionLine,
                 compatibilityWarning = snapshot.compatibilityWarning,
@@ -44,71 +48,54 @@ class HomeViewModel(
         }
     }
 
-    fun patch() {
-        if (_state.value.busy) return
-        scope.launch {
-            _state.update {
-                it.copy(
-                    busy = true,
-                    patchDialogTitle = "Patching",
-                    patchLog = emptyList(),
-                    patchDialogDone = false,
-                    patchSucceeded = null,
-                )
-            }
-            var ok = false
-            var errorMsg: String? = null
-            try {
-                ok = gateway.runPatch { line ->
-                    _state.update { s -> s.copy(patchLog = s.patchLog + line) }
-                }
-            } catch (t: Throwable) {
-                errorMsg = t.message ?: t.toString()
-            } finally {
-                _state.update { s ->
-                    s.copy(
-                        busy = false,
-                        patchDialogTitle = if (ok) "Patch active" else "Patch incomplete",
-                        patchLog = if (errorMsg != null) s.patchLog + errorMsg else s.patchLog,
-                        patchDialogDone = true,
-                        patchSucceeded = ok,
-                        snackbarMessage = if (!ok && errorMsg != null) errorMsg else s.snackbarMessage,
-                    )
-                }
-            }
-            refresh()
-        }
-    }
+    fun patch() = changePatchState(enable = true)
 
-    fun unpatch() {
+    fun unpatch() = changePatchState(enable = false)
+
+    private fun changePatchState(enable: Boolean) {
         if (_state.value.busy) return
         scope.launch {
             _state.update {
                 it.copy(
                     busy = true,
-                    patchDialogTitle = "Unpatching",
+                    patchDialogTitle = if (enable) "Patching" else "Unpatching",
                     patchLog = emptyList(),
                     patchDialogDone = false,
                     patchSucceeded = null,
                 )
             }
-            var ok = false
+            var outcome = PatchOutcome.FAILED
             var errorMsg: String? = null
             try {
-                ok = gateway.runUnpatch { line ->
-                    _state.update { s -> s.copy(patchLog = s.patchLog + line) }
+                val onStep: suspend (String) -> Unit = { line ->
+                    _state.update { current ->
+                        current.copy(
+                            rootGranted = current.rootGranted || line == Patcher.ROOT_GRANTED_STEP,
+                            patchLog = current.patchLog + line,
+                        )
+                    }
                 }
+                outcome = if (enable) gateway.runPatch(onStep) else gateway.runUnpatch(onStep)
             } catch (t: Throwable) {
                 errorMsg = t.message ?: t.toString()
             } finally {
+                val title = when (outcome) {
+                    PatchOutcome.SUCCESS -> if (enable) "Patch active" else "Unpatched"
+                    PatchOutcome.MANUAL_SETUP -> "Manage in LSPosed"
+                    PatchOutcome.FAILED -> if (enable) "Patch incomplete" else "Unpatch incomplete"
+                }
                 _state.update { s ->
                     s.copy(
                         busy = false,
-                        patchDialogTitle = if (ok) "Unpatched" else "Unpatch incomplete",
+                        patchDialogTitle = title,
                         patchLog = if (errorMsg != null) s.patchLog + errorMsg else s.patchLog,
                         patchDialogDone = true,
-                        patchSucceeded = ok,
-                        snackbarMessage = if (!ok && errorMsg != null) errorMsg else s.snackbarMessage,
+                        patchSucceeded = when (outcome) {
+                            PatchOutcome.SUCCESS -> true
+                            PatchOutcome.MANUAL_SETUP -> null
+                            PatchOutcome.FAILED -> false
+                        },
+                        snackbarMessage = errorMsg ?: s.snackbarMessage,
                     )
                 }
             }

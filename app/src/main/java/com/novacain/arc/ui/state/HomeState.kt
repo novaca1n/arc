@@ -1,5 +1,7 @@
 package com.novacain.arc.ui.state
 
+import com.novacain.arc.core.patch.InjectorMode
+import com.novacain.arc.core.patch.PatchOutcome
 import com.novacain.arc.core.patch.SystemServerKillSwitchStatus
 import com.novacain.arc.core.patch.WindowBlurModuleStatus
 import com.novacain.arc.runtime.guard.SafeModeEvent
@@ -24,6 +26,8 @@ data class HomeSnapshot(
     val systemServerKillSwitch: SystemServerKillSwitchStatus?,
     val windowBlurStatus: WindowBlurModuleStatus?,
     val installedDiagnostics: List<InstalledDiagnosticEntry>,
+    val rootGranted: Boolean? = null,
+    val injectorMode: InjectorMode? = null,
 )
 
 data class HomeUiState(
@@ -39,6 +43,8 @@ data class HomeUiState(
     val systemServerKillSwitch: SystemServerKillSwitchStatus? = null,
     val windowBlurStatus: WindowBlurModuleStatus? = null,
     val installedDiagnostics: List<InstalledDiagnosticEntry> = emptyList(),
+    val rootGranted: Boolean = false,
+    val injectorMode: InjectorMode? = null,
     val busy: Boolean = false,
     val patchDialogTitle: String? = null,
     val patchLog: List<String> = emptyList(),
@@ -50,8 +56,8 @@ data class HomeUiState(
 interface HomeGateway {
     fun loadLocalSnapshot(): HomeSnapshot? = null
     suspend fun loadSnapshot(): HomeSnapshot
-    suspend fun runPatch(onStep: suspend (String) -> Unit): Boolean
-    suspend fun runUnpatch(onStep: suspend (String) -> Unit): Boolean
+    suspend fun runPatch(onStep: suspend (String) -> Unit): PatchOutcome
+    suspend fun runUnpatch(onStep: suspend (String) -> Unit): PatchOutcome
     suspend fun restartSystemUi(): Boolean
     suspend fun restartHosts(packages: List<String>): Boolean
     suspend fun clearSafeMode(packages: List<String>): Boolean

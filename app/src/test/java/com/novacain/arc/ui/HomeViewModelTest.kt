@@ -1,5 +1,7 @@
 package com.novacain.arc.ui
 
+import com.novacain.arc.core.patch.PatchOutcome
+import com.novacain.arc.core.patch.Patcher
 import com.novacain.arc.core.patch.RootModuleInstaller
 import com.novacain.arc.core.patch.SystemServerKillSwitchStatus
 import com.novacain.arc.core.patch.WindowBlurModuleStatus
@@ -8,7 +10,9 @@ import com.novacain.arc.ui.state.HomeGateway
 import com.novacain.arc.ui.state.HomeSnapshot
 import com.novacain.arc.ui.state.HomeViewModel
 import com.novacain.arc.ui.state.InstalledDiagnosticEntry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -55,19 +59,19 @@ class HomeViewModelTest {
             ),
         )
 
-        override suspend fun runPatch(onStep: suspend (String) -> Unit): Boolean {
+        override suspend fun runPatch(onStep: suspend (String) -> Unit): PatchOutcome {
             onStep("Module enabled in Vector")
             onStep("Scope set")
             patchEnabled = true
             hooksAlive = true
-            return true
+            return PatchOutcome.SUCCESS
         }
 
-        override suspend fun runUnpatch(onStep: suspend (String) -> Unit): Boolean {
+        override suspend fun runUnpatch(onStep: suspend (String) -> Unit): PatchOutcome {
             onStep("Module disabled in Vector")
             patchEnabled = false
             hooksAlive = false
-            return true
+            return PatchOutcome.SUCCESS
         }
 
         override suspend fun restartSystemUi(): Boolean = true
@@ -139,6 +143,32 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun rootBadgeUpdatesBeforeManualSetupCompletes() = runTest {
+        val finish = CompletableDeferred<Unit>()
+        val fake = FakeHomeGateway().apply { patchEnabled = null }
+        val gateway = object : HomeGateway by fake {
+            override suspend fun runPatch(onStep: suspend (String) -> Unit): PatchOutcome {
+                onStep(Patcher.ROOT_GRANTED_STEP)
+                finish.await()
+                return PatchOutcome.MANUAL_SETUP
+            }
+        }
+        val vm = HomeViewModel(gateway, this)
+        vm.patch()
+        runCurrent()
+
+        assertTrue(vm.state.value.rootGranted)
+        assertTrue(vm.state.value.busy)
+        assertNull(vm.state.value.patchEnabled)
+
+        finish.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.rootGranted)
+        assertEquals("Manage in LSPosed", vm.state.value.patchDialogTitle)
+        assertNull(vm.state.value.patchSucceeded)
+    }
+
+    @Test
     fun busyAlwaysResetsInFinallyOnExceptionAndLocalSnapshotPopulatesImmediately() = runTest {
         val throwingGateway = object : HomeGateway {
             override fun loadLocalSnapshot(): HomeSnapshot = HomeSnapshot(
@@ -157,8 +187,8 @@ class HomeViewModelTest {
             )
 
             override suspend fun loadSnapshot(): HomeSnapshot = loadLocalSnapshot()
-            override suspend fun runPatch(onStep: suspend (String) -> Unit): Boolean = error("root boom")
-            override suspend fun runUnpatch(onStep: suspend (String) -> Unit): Boolean = error("unpatch boom")
+            override suspend fun runPatch(onStep: suspend (String) -> Unit): PatchOutcome = error("root boom")
+            override suspend fun runUnpatch(onStep: suspend (String) -> Unit): PatchOutcome = error("unpatch boom")
             override suspend fun restartSystemUi(): Boolean = error("restart boom")
             override suspend fun restartHosts(packages: List<String>): Boolean = false
             override suspend fun clearSafeMode(packages: List<String>): Boolean = false

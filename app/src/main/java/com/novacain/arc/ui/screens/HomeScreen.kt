@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.novacain.arc.core.patch.InjectorMode
 import com.novacain.arc.R
 import com.novacain.arc.ui.components.ArcSegmentedGroup
 import com.novacain.arc.ui.components.ArcSegmentedRow
@@ -136,12 +137,16 @@ fun HomeScreen(
                     )
                 }
                 val (statusLabel, statusBg, statusFg) = when {
-                    state.patchEnabled == true && state.hooksAlive ->
+                    state.hooksAlive && (state.patchEnabled == true || state.injectorMode == InjectorMode.LSPOSED) ->
                         Triple("Active", colors.primaryContainer, colors.onPrimaryContainer)
                     state.patchEnabled == true ->
                         Triple("Patched", colors.secondaryContainer, colors.onSecondaryContainer)
-                    state.patchEnabled == null ->
+                    !state.rootGranted ->
                         Triple("Root needed", colors.surfaceContainerHigh, colors.onSurfaceVariant)
+                    state.injectorMode == InjectorMode.LSPOSED ->
+                        Triple("LSPosed", colors.secondaryContainer, colors.onSecondaryContainer)
+                    state.patchEnabled == null && state.injectorMode == InjectorMode.VECTOR ->
+                        Triple("Status unknown", colors.surfaceContainerHigh, colors.onSurfaceVariant)
                     else ->
                         Triple("Ready", colors.surfaceContainerHigh, colors.onSurfaceVariant)
                 }
@@ -195,6 +200,7 @@ fun HomeScreen(
 
             PatchPillButton(
                 patchEnabled = state.patchEnabled,
+                manualSetup = state.injectorMode == InjectorMode.LSPOSED,
                 hooksAlive = state.hooksAlive,
                 busy = state.busy,
                 onClick = onPatch,
@@ -336,6 +342,7 @@ fun HomeScreen(
 @Composable
 private fun PatchPillButton(
     patchEnabled: Boolean?,
+    manualSetup: Boolean,
     hooksAlive: Boolean,
     busy: Boolean,
     onClick: () -> Unit,
@@ -348,11 +355,12 @@ private fun PatchPillButton(
         animationSpec = spring(stiffness = 520f),
         label = "patchScale",
     )
-    val isFullyActive = patchEnabled == true && hooksAlive
+    val isFullyActive = (patchEnabled == true || manualSetup) && hooksAlive
     val container = if (isFullyActive) colors.secondaryContainer else colors.primaryContainer
     val contentColor = if (isFullyActive) colors.onSecondaryContainer else colors.onPrimaryContainer
     val label = when {
         busy -> "Working…"
+        manualSetup -> "Manage in LSPosed"
         isFullyActive -> "Patch active"
         patchEnabled == true -> "Re-apply patch"
         else -> "Patch"
