@@ -10,6 +10,8 @@ import android.os.Handler;
 import android.provider.MediaStore;
 import android.view.KeyEvent;
 
+import java.util.function.Consumer;
+
 import dev.novacain.arc.sidekey.logic.SideKeyRinger;
 import dev.novacain.arc.sidekey.logic.SideKeyStrings;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
@@ -29,59 +31,59 @@ public final class SideKeyActions {
     }
 
     private final Context context;
-    private CameraManager camera;
-    private String torchId;
-    private boolean torchKnown;
-    private boolean torchOn;
+    private final SideKeyTorch torch;
 
     public SideKeyActions(Context context, Handler main) {
         this.context = context;
-        try {
-            camera = context.getSystemService(CameraManager.class);
-            if (camera != null) {
-                for (String id : camera.getCameraIdList()) {
-                    CameraCharacteristics c = camera.getCameraCharacteristics(id);
-                    if (Boolean.TRUE.equals(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE))
-                            && Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
-                                    .equals(c.get(CameraCharacteristics.LENS_FACING))) {
-                        torchId = id;
-                        break;
-                    }
-                }
-                camera.registerTorchCallback(new CameraManager.TorchCallback() {
-                    @Override
-                    public void onTorchModeChanged(String id, boolean on) {
-                        if (id.equals(torchId)) {
-                            torchKnown = true;
-                            torchOn = on;
-                        }
-                    }
+        // CameraManagerGlobal is shared with the host's Face Unlock startup.
+        // Leave the camera service alone until the user actually invokes Flashlight.
+        torch = new SideKeyTorch(listener -> observeTorch(context, main, listener),
+                timeout -> main.postDelayed(timeout, 1000L));
+    }
 
-                    @Override
-                    public void onTorchModeUnavailable(String id) {
-                        if (id.equals(torchId)) torchKnown = false;
-                    }
-                }, main);
+    private static SideKeyTorch.Control observeTorch(
+            Context context, Handler main, Consumer<SideKeyTorch.Mode> listener
+    ) throws Exception {
+        CameraManager camera = context.getSystemService(CameraManager.class);
+        if (camera == null) return null;
+        for (String id : camera.getCameraIdList()) {
+            CameraCharacteristics c = camera.getCameraCharacteristics(id);
+            if (!Boolean.TRUE.equals(c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE))
+                    || !Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK)
+                            .equals(c.get(CameraCharacteristics.LENS_FACING))) {
+                continue;
             }
-        } catch (Exception ignored) {
+            camera.registerTorchCallback(new CameraManager.TorchCallback() {
+                @Override
+                public void onTorchModeChanged(String cameraId, boolean on) {
+                    if (id.equals(cameraId)) listener.accept(on ? SideKeyTorch.Mode.ON : SideKeyTorch.Mode.OFF);
+                }
+
+                @Override
+                public void onTorchModeUnavailable(String cameraId) {
+                    if (id.equals(cameraId)) listener.accept(SideKeyTorch.Mode.UNAVAILABLE);
+                }
+            }, main);
+            return enabled -> camera.setTorchMode(id, enabled);
         }
+        return null;
+    }
+
+    void toggleTorch(Consumer<Feedback> onResult) {
+        torch.toggle(result -> onResult.accept(new Feedback(switch (result) {
+            case ON -> SideKeyStrings.t("Flashlight on", "Фонарик включён");
+            case OFF -> SideKeyStrings.t("Flashlight off", "Фонарик выключен");
+            case UNAVAILABLE -> SideKeyStrings.t("Flashlight unavailable", "Фонарик недоступен");
+        }, "torch")));
+    }
+
+    void cancelPendingTorch() {
+        torch.cancelPending();
     }
 
     public Feedback perform(String action, String app) throws Exception {
         AudioManager audio = context.getSystemService(AudioManager.class);
         return switch (action) {
-            case "torch" -> {
-                if (camera == null || torchId == null || !torchKnown) {
-                    yield new Feedback(SideKeyStrings.t("Flashlight unavailable", "Фонарик недоступен"), action);
-                }
-                boolean next = !torchOn;
-                camera.setTorchMode(torchId, next);
-                yield new Feedback(
-                        next ? SideKeyStrings.t("Flashlight on", "Фонарик включён")
-                                : SideKeyStrings.t("Flashlight off", "Фонарик выключен"),
-                        action
-                );
-            }
             case "media" -> {
                 if (audio != null) {
                     audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));

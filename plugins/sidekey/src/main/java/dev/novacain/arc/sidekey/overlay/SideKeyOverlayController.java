@@ -53,9 +53,6 @@ public final class SideKeyOverlayController {
 
     public void install() {
         try {
-            if (config.enabled) {
-                actions = new SideKeyActions(context, main);
-            }
             context.registerReceiver(new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context c, Intent intent) {
@@ -109,11 +106,11 @@ public final class SideKeyOverlayController {
         SideKeyConfig next = SideKeyConfig.fromPrefs(prefs);
         config = next;
         main.post(() -> {
-            if (!next.enabled) {
-                clearAll();
-            } else if (actions == null) {
-                actions = new SideKeyActions(context, main);
+            SideKeyConfig current = config;
+            if (actions != null && (!current.enabled || !current.remap)) {
+                actions.cancelPendingTorch();
             }
+            if (!current.enabled) clearAll();
         });
     }
 
@@ -143,6 +140,18 @@ public final class SideKeyOverlayController {
             SideKeyActions.Feedback result;
             try {
                 if (actions == null) actions = new SideKeyActions(context, main);
+                if ("torch".equals(action)) {
+                    actions.toggleTorch(feedback -> {
+                        try {
+                            if (config.enabled && config.remap) {
+                                showMessage(kind, feedback.message, feedback.icon, config);
+                            }
+                        } catch (Throwable t) {
+                            logger.e("sidekey: flashlight feedback failed", t);
+                        }
+                    });
+                    return;
+                }
                 result = actions.perform(action, intent.getStringExtra("app"));
             } catch (Exception e) {
                 logger.e("sidekey: action failed", e);
