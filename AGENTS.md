@@ -4,7 +4,7 @@
 - **NixOS конфиги НЕ МЕНЯТЬ:** запрещено редактировать `~/nixos-config`, флейки или `/etc/nixos`.
 - **Установка софта:** при необходимости используй ТОЛЬКО пользовательский менеджер `app` (`app search`, `app install`, `app remove`).
 - **Телефон / ADB:** не вызывать `adb` без прямого указания пользователя. Верификация на хосте выполняется через Gradle unit-тесты, сборку и оффлайн-инструменты (`tools/audit-dex.py`, `tools/arc-packer.py`, `InterfaceContractTest`).
-- **Старый репозиторий:** `/home/novaca1n/Проекты/derealizationext` — строго **READ-ONLY** справочник. Не изменять там ни одного файла.
+- **Старый репозиторий:** `~/Проекты/derealizationext` — строго **READ-ONLY** справочник. Не изменять там ни одного файла.
 - **Секреты:** приватные ключи (`.pem`, `.key`, `.keystore`) и приватные ассеты никогда не коммитятся в Git.
 - **Целевая платформа:** CMF Phone 2 Pro (`galaga`, `A001`), Android 16 (API 36), Nothing OS 4.1, Vector v2.2 / Magisk / KernelSU / APatch. `compileSdk = 37`, `minSdk = 36`, `targetSdk = 36`, JDK 21.
 
