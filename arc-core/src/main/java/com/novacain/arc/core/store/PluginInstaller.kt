@@ -136,9 +136,11 @@ class PluginInstaller(
         sourcePublicKey: String? = null,
         devMode: Boolean = false,
         requireOfficialSignature: Boolean = false,
+        expectedEntry: RepoPluginEntry? = null,
     ): InstallResult {
         val policy = buildPolicy(sourcePublicKey, devMode, requireOfficialSignature)
         val pkg = readPackageOrThrow(archiveBytes, policy)
+        expectedEntry?.let { validateCatalogMatch(pkg.manifest.id, pkg.manifest.versionCode, it) }
         val installed = backend.getInstalled(pkg.manifest.id)
         when (val preEval = evaluateAgainstInstalled(installed, pkg.manifest.id, pkg.verification)) {
             is TrustEvaluation.Allowed -> Unit
@@ -171,20 +173,13 @@ class PluginInstaller(
         val sourceKey = OfficialRepository.sourceKey(indexUrl, repo, entry)
         val requireOfficial = OfficialRepository.isOfficialUrl(indexUrl)
         val bytes = fetchRepositoryArchive(indexUrl, entry, fetcher, allowInsecureUrls)
-        val policy = buildPolicy(sourceKey, devMode, requireOfficial)
-        val pkg = readPackageOrThrow(bytes, policy)
-        if (pkg.manifest.id != entry.id || pkg.manifest.versionCode != entry.versionCode) {
-            throw StoreException(
-                StoreErrorReason.INVALID_PACKAGE,
-                "Archive manifest (${pkg.manifest.id}@${pkg.manifest.versionCode}) does not match repository entry (${entry.id}@${entry.versionCode})",
-            )
-        }
         return installFromBytes(
             archiveBytes = bytes,
             sourceRepoId = repo.repoId,
             sourcePublicKey = sourceKey,
             devMode = devMode,
             requireOfficialSignature = requireOfficial,
+            expectedEntry = entry,
         )
     }
 
@@ -274,6 +269,15 @@ class PluginInstaller(
     }
 
     companion object {
+        fun validateCatalogMatch(pluginId: String, versionCode: Int, entry: RepoPluginEntry) {
+            if (pluginId != entry.id || versionCode != entry.versionCode) {
+                throw StoreException(
+                    StoreErrorReason.INVALID_PACKAGE,
+                    "Archive manifest ($pluginId@$versionCode) does not match repository entry (${entry.id}@${entry.versionCode})",
+                )
+            }
+        }
+
         fun affectedHostPackages(targets: Collection<String>): RestartPlan {
             val requiresReboot = targets.any { it == ArcManifestParser.SYSTEM_SERVER_PACKAGE }
             val hosts = targets

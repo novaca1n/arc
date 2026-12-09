@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -18,6 +21,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -27,7 +31,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.novacain.arc.R
+import com.novacain.arc.core.store.BatchUpdateResult
 import com.novacain.arc.core.store.CatalogItem
+import com.novacain.arc.core.store.PackageUpdateResult
 import com.novacain.arc.core.store.PluginCategory
 import com.novacain.arc.runtime.pkg.ArcPackageReader
 import com.novacain.arc.ui.state.InstalledModuleItem
@@ -62,6 +68,7 @@ fun PluginsScreen(
     onInspectRepoItem: (CatalogItem) -> Unit,
     onImportLocalArchive: (ByteArray, String) -> Unit,
     onUpdateAll: () -> Unit,
+    onDismissUpdateReport: () -> Unit,
     onConfirmInstall: () -> Unit,
     onDismissInstall: () -> Unit,
     onShowReposSheet: (Boolean) -> Unit,
@@ -215,6 +222,10 @@ fun PluginsScreen(
         )
     }
 
+    storeState.updateReport?.let { report ->
+        PluginUpdateReportDialog(report, onDismissUpdateReport)
+    }
+
     if (storeState.showReposSheet) {
         RepositoriesSheet(
             sources = storeState.sources,
@@ -226,4 +237,33 @@ fun PluginsScreen(
             onDismiss = { onShowReposSheet(false) },
         )
     }
+}
+
+
+@Composable
+private fun PluginUpdateReportDialog(report: BatchUpdateResult, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Updated ${report.updatedCount} of ${report.packages.size}") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for (result in report.packages) {
+                    Column {
+                        Text(
+                            "${result.update.entry.name} · v${result.update.availableVersion}",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        when (result) {
+                            is PackageUpdateResult.Updated -> Text("Updated")
+                            is PackageUpdateResult.Failed -> Text(result.error, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }

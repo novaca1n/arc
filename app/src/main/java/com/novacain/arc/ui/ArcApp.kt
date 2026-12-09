@@ -180,6 +180,7 @@ fun ArcApp(
                                     homeVm.refresh()
                                 }
                             },
+                            onDismissUpdateReport = storeVm::dismissUpdateReport,
                             onConfirmInstall = {
                                 storeVm.confirmInstall {
                                     modulesVm.refresh()

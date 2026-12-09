@@ -1,6 +1,7 @@
 package com.novacain.arc.ui.state
 
 import com.novacain.arc.core.store.AvailableUpdate
+import com.novacain.arc.core.store.BatchUpdateResult
 import com.novacain.arc.core.store.CatalogItem
 import com.novacain.arc.core.store.InstallInspection
 import com.novacain.arc.core.store.InstallResult
@@ -26,10 +27,12 @@ data class StoreUiState(
     val searchQuery: String = "",
     val devMode: Boolean = false,
     val isRefreshing: Boolean = false,
+    val isUpdatingAll: Boolean = false,
     val catalogRefreshFailed: Boolean = false,
     val catalogError: String? = null,
     val installingPluginId: String? = null,
     val pendingInstall: PendingInstall? = null,
+    val updateReport: BatchUpdateResult? = null,
     val showReposSheet: Boolean = false,
     val pendingRestartPlan: RestartPlan? = null,
     val statusMessage: String? = null,
@@ -57,7 +60,7 @@ interface StoreGateway {
         devMode: Boolean,
         requireOfficialSignature: Boolean = false,
     ): InstallResult
-    suspend fun updateAll(devMode: Boolean): Pair<Int, RestartPlan>
+    suspend fun updateAll(devMode: Boolean): BatchUpdateResult
     fun addRepository(name: String, indexUrl: String): RepoSource
     fun removeRepository(id: String): Boolean
     fun setRepositoryEnabled(id: String, enabled: Boolean)

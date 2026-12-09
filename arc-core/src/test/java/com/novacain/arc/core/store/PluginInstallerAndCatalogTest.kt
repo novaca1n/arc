@@ -157,6 +157,19 @@ class PluginInstallerAndCatalogTest {
             assertEquals(1, updates.size)
             assertEquals(2, updates.single().availableVersionCode)
 
+            val indexV2 = registry.loadCachedIndex(source.id)!!.index
+            val v2Entry = updates.single().entry
+            for (mismatched in listOf(v2Entry.copy(versionCode = 3), v2Entry.copy(id = "com.example.other"))) {
+                try {
+                    installer.installFromRepo(indexV2, source.indexUrl, mismatched)
+                    fail("Expected INVALID_PACKAGE for mismatched catalog entry")
+                } catch (e: StoreException) {
+                    assertEquals(StoreErrorReason.INVALID_PACKAGE, e.reason)
+                }
+                assertEquals(1, backend.getInstalled(v2Entry.id)?.arcPackage?.manifest?.versionCode)
+                assertEquals(null, backend.getInstalled("com.example.other"))
+            }
+
             // Tampered bytes fail SHA-256 check
             responses["https://repo.example.com/plugins/com.example.mod-2.0.0.arc"] =
                 v2Bytes.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 0xFF).toByte() }

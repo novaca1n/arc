@@ -2,6 +2,9 @@ package com.novacain.arc.ui
 
 import com.novacain.arc.core.ipc.InstalledPluginRecord
 import com.novacain.arc.core.store.AvailableUpdate
+import com.novacain.arc.core.store.BatchUpdateResult
+import com.novacain.arc.core.store.PackageUpdateResult
+import com.novacain.arc.core.store.applyPluginUpdates
 import com.novacain.arc.core.store.CatalogItem
 import com.novacain.arc.core.store.InstallInspection
 import com.novacain.arc.core.store.InstallResult
@@ -157,7 +160,7 @@ class StoreViewModelTest {
                     name = entry.name,
                     description = entry.description,
                     version = entry.version,
-                    versionCode = entry.versionCode,
+                    versionCode = if (inspectMode == "wrong_version") entry.versionCode + 1 else entry.versionCode,
                     apiVersion = 1,
                     targets = entry.targets,
                     requiresSystemServer = entry.allowSystemServer,
@@ -204,8 +207,18 @@ class StoreViewModelTest {
             )
         }
 
-        override suspend fun updateAll(devMode: Boolean): Pair<Int, RestartPlan> =
-            1 to RestartPlan(listOf("com.android.systemui"), requiresDeviceReboot = false)
+        override suspend fun updateAll(devMode: Boolean): BatchUpdateResult {
+            val sidekey = findAvailableUpdates().single()
+            val glass = sidekey.copy(pluginId = glassEntry.id, entry = glassEntry)
+            val another = glass.copy(pluginId = "dev.novacain.arc.launcher")
+            return applyPluginUpdates(listOf(sidekey, glass, another)) {
+                when (it.pluginId) {
+                    sidekey.pluginId -> RestartPlan(listOf("com.android.systemui"), requiresDeviceReboot = true)
+                    glass.pluginId -> error("Archive versionCode mismatch")
+                    else -> RestartPlan(listOf("com.android.systemui", "com.nothing.launcher"), requiresDeviceReboot = false)
+                }
+            }
+        }
 
         override fun addRepository(name: String, indexUrl: String): RepoSource =
             RepoSource("custom", name, indexUrl)
@@ -213,6 +226,40 @@ class StoreViewModelTest {
         override fun removeRepository(id: String): Boolean = true
         override fun setRepositoryEnabled(id: String, enabled: Boolean) {}
         override suspend fun restartHosts(packages: List<String>): Boolean = true
+    }
+
+    @Test
+    fun catalogInspectionRejectsMismatchedVersionCode() = runTest {
+        val gateway = FakeStoreGateway().apply { inspectMode = "wrong_version" }
+        val vm = StoreViewModel(gateway, this)
+        vm.loadInitial(refreshRemote = false)
+        val item = vm.state.value.catalogItems.first()
+        vm.inspectRepoItem(item)
+        advanceUntilIdle()
+        vm.confirmInstall()
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.pendingInstall)
+        assertEquals(0, gateway.installedCount)
+        assertTrue(vm.state.value.statusMessage.orEmpty().contains("${item.entry.id}@1"))
+    }
+
+    @Test
+    fun batchContinuesAfterFailureAndPublishesTheSuccessfulRestartPlan() = runTest {
+        val vm = StoreViewModel(FakeStoreGateway(), this)
+        vm.loadInitial(refreshRemote = false)
+        var refreshed = false
+        vm.updateAll { refreshed = true }
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        val report = requireNotNull(state.updateReport)
+        assertEquals(2, report.updatedCount)
+        assertTrue(report.packages[0] is PackageUpdateResult.Updated)
+        assertEquals("Archive versionCode mismatch", (report.packages[1] as PackageUpdateResult.Failed).error)
+        assertTrue(report.packages[2] is PackageUpdateResult.Updated)
+        assertEquals(RestartPlan(listOf("com.android.systemui", "com.nothing.launcher"), true), state.pendingRestartPlan)
+        assertTrue(refreshed)
     }
 
     @Test

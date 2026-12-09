@@ -124,7 +124,7 @@ fun CatalogPluginsTab(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Button(onClick = onUpdateAll, enabled = !state.isRefreshing) {
+                    Button(onClick = onUpdateAll, enabled = !state.isRefreshing && state.installingPluginId == null) {
                         Text("Update all")
                     }
                 }
@@ -234,7 +234,7 @@ fun CatalogPluginsTab(
                         subtitleMaxLines = 1,
                         index = index,
                         count = state.filteredItems.size,
-                        enabled = state.installingPluginId == null,
+                        enabled = state.installingPluginId == null && !state.isUpdatingAll,
                         badgeText = badge,
                         isOfficialVerified = official,
                         badgeIsWarning = item.entry.allowSystemServer && item.installedVersionCode == null,

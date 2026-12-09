@@ -15,6 +15,7 @@ import com.novacain.arc.core.patch.WindowBlurModuleManager
 import com.novacain.arc.core.root.RootResult
 import com.novacain.arc.core.root.RootShell
 import com.novacain.arc.core.store.AvailableUpdate
+import com.novacain.arc.core.store.BatchUpdateResult
 import com.novacain.arc.core.store.CatalogItem
 import com.novacain.arc.core.store.InstallInspection
 import com.novacain.arc.core.store.InstallResult
@@ -27,6 +28,7 @@ import com.novacain.arc.core.store.RepositoryRegistry
 import com.novacain.arc.core.store.RestartPlan
 import com.novacain.arc.core.store.StoreCatalogService
 import com.novacain.arc.core.store.StoreFetcher
+import com.novacain.arc.core.store.applyPluginUpdates
 import com.novacain.arc.core.store.fetchRepositoryArchive
 import com.novacain.arc.proxy.PluginProxyRegistry
 import com.novacain.arc.runtime.pkg.ArcPackageReader
@@ -226,20 +228,18 @@ class AndroidStoreGateway(private val services: AndroidArcServices) : StoreGatew
         PluginProxyRegistry.evictPlugin(it.record.pluginId)
     }
 
-    override suspend fun updateAll(devMode: Boolean): Pair<Int, RestartPlan> = withContext(Dispatchers.IO) {
-        val updates = services.catalogService.findAvailableUpdates()
-        var count = 0
-        val hosts = LinkedHashSet<String>()
-        var reboot = false
-        for (upd in updates) {
-            val source = services.registry.getSource(upd.repoId) ?: continue
-            val repo = services.registry.loadCachedIndex(upd.repoId)?.index ?: continue
-            val res = services.installer.installFromRepo(repo, source.indexUrl, upd.entry, devMode = BuildConfig.DEBUG && devMode)
-            count++
-            hosts += res.restartPlan.hostPackagesToRestart
-            reboot = reboot || res.restartPlan.requiresDeviceReboot
+    override suspend fun updateAll(devMode: Boolean): BatchUpdateResult = withContext(Dispatchers.IO) {
+        applyPluginUpdates(services.catalogService.findAvailableUpdates()) { update ->
+            val source = services.registry.getSource(update.repoId)
+                ?: error("Repository '${update.repoId}' was removed")
+            val repo = services.registry.loadCachedIndex(update.repoId)?.index
+                ?: error("Repository index '${update.repoId}' is unavailable")
+            val result = services.installer.installFromRepo(
+                repo, source.indexUrl, update.entry, devMode = BuildConfig.DEBUG && devMode,
+            )
+            PluginProxyRegistry.evictPlugin(result.record.pluginId)
+            result.restartPlan
         }
-        count to RestartPlan(hosts.sorted(), reboot)
     }
 
     override fun addRepository(name: String, indexUrl: String): RepoSource =

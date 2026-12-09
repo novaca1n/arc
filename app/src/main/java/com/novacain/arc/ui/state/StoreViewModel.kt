@@ -3,6 +3,7 @@ package com.novacain.arc.ui.state
 import com.novacain.arc.core.store.CatalogItem
 import com.novacain.arc.core.store.OfficialRepository
 import com.novacain.arc.core.store.PluginCategory
+import com.novacain.arc.core.store.PluginInstaller
 import com.novacain.arc.core.store.RestartPlan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,9 +92,9 @@ class StoreViewModel(
     }
 
     fun inspectRepoItem(item: CatalogItem) {
-        if (_state.value.installingPluginId != null) return
+        if (_state.value.installingPluginId != null || _state.value.isUpdatingAll) return
         scope.launch {
-            _state.update { it.copy(installingPluginId = item.entry.id) }
+            _state.update { it.copy(installingPluginId = item.entry.id, pendingInstall = null) }
             val repo = gateway.getCachedIndex(item.repoId)
             if (repo == null) {
                 _state.update {
@@ -106,9 +107,7 @@ class StoreViewModel(
                 val isOfficialVerified = OfficialRepository.isOfficialVerified(item.indexUrl, repo)
                 val bytes = gateway.fetchRepoPackage(repo, item.indexUrl, item)
                 val inspection = gateway.inspectArchive(bytes, sourceKey, _state.value.devMode, isOfficialVerified)
-                require(inspection.pluginId == item.entry.id) {
-                    "Archive id '${inspection.pluginId}' does not match catalog entry '${item.entry.id}'"
-                }
+                PluginInstaller.validateCatalogMatch(inspection.pluginId, inspection.versionCode, item.entry)
                 PendingInstall(
                     inspection = inspection,
                     archiveBytes = bytes,
@@ -134,6 +133,7 @@ class StoreViewModel(
     }
 
     fun inspectLocalArchive(archiveBytes: ByteArray, label: String = "local.arc") {
+        if (_state.value.installingPluginId != null || _state.value.isUpdatingAll) return
         scope.launch {
             val result = runCatching {
                 val inspection = gateway.inspectArchive(archiveBytes, null, _state.value.devMode)
@@ -156,7 +156,7 @@ class StoreViewModel(
     }
 
     fun confirmInstall(onInstalled: () -> Unit = {}) {
-        if (_state.value.installingPluginId != null) return
+        if (_state.value.installingPluginId != null || _state.value.isUpdatingAll) return
         val pending = _state.value.pendingInstall ?: return
         if (pending.inspection.keyMismatch != null) return
         scope.launch {
@@ -196,34 +196,44 @@ class StoreViewModel(
     }
 
     fun dismissInstallSheet() {
-        if (_state.value.installingPluginId != null) return
+        if (_state.value.installingPluginId != null || _state.value.isUpdatingAll) return
         _state.update { it.copy(pendingInstall = null) }
     }
 
     fun updateAll(onUpdated: () -> Unit = {}) {
-        if (_state.value.isRefreshing || _state.value.updates.isEmpty()) return
+        if (_state.value.isRefreshing || _state.value.installingPluginId != null || _state.value.updates.isEmpty()) return
         scope.launch {
-            _state.update { it.copy(isRefreshing = true) }
+            _state.update { it.copy(isRefreshing = true, isUpdatingAll = true, updateReport = null) }
             val result = runCatching { gateway.updateAll(_state.value.devMode) }
             result.fold(
-                onSuccess = { (count, plan) ->
+                onSuccess = { batch ->
                     _state.update {
                         it.copy(
                             isRefreshing = false,
-                            pendingRestartPlan = mergeRestartPlan(it.pendingRestartPlan, plan),
-                            statusMessage = if (count > 0) "Updated $count plugin(s)" else "No updates applied",
+                            isUpdatingAll = false,
+                            pendingRestartPlan = mergeRestartPlan(it.pendingRestartPlan, batch.restartPlan),
+                            updateReport = batch.takeIf { it.hasFailures },
+                            statusMessage = when {
+                                batch.hasFailures -> null
+                                batch.updatedCount > 0 -> "Updated ${batch.updatedCount} plugin(s)"
+                                else -> "No updates applied"
+                            },
                         )
                     }
                     reloadLocalCatalog()
-                    if (count > 0) onUpdated()
+                    if (batch.updatedCount > 0) onUpdated()
                 },
                 onFailure = { err ->
                     _state.update {
-                        it.copy(isRefreshing = false, statusMessage = err.message ?: "Update failed")
+                        it.copy(isRefreshing = false, isUpdatingAll = false, statusMessage = err.message ?: "Update failed")
                     }
                 },
             )
         }
+    }
+
+    fun dismissUpdateReport() {
+        _state.update { it.copy(updateReport = null) }
     }
 
     fun setShowReposSheet(show: Boolean) {
