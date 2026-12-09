@@ -64,11 +64,15 @@ public class ArcOverlayStyleTest {
         assertEquals("player", copy.previewAction);
     }
 
-    @Test public void batteryPaletteKeepsNormalAccentAndDistinguishesChargingAndLow() {
-        int accent = 0xFFC9D2FF;
-        assertEquals(accent, ArcOverlayStyle.batteryTint(accent, 54, false));
-        assertNotEquals(accent, ArcOverlayStyle.batteryTint(accent, 18, false));
-        assertNotEquals(ArcOverlayStyle.batteryTint(accent, 18, false), ArcOverlayStyle.batteryTint(accent, 8, false));
-        assertEquals(ArcOverlayStyle.batteryTint(accent, 8, true), ArcOverlayStyle.batteryTint(accent, 54, true));
+    @Test public void surfaceAndBatteryStayStrictMonochromeNearBlack() {
+        assertEquals(ArcOverlayStyle.PLAYER_SURFACE, ArcOverlayStyle.surface(0));
+        int tinted = ArcOverlayStyle.surface(0xFFFF0000);
+        int r = (tinted >>> 16) & 0xFF;
+        int g = (tinted >>> 8) & 0xFF;
+        int b = tinted & 0xFF;
+        assertTrue("surface must remain deep near-black", r < 40 && g < 20 && b < 20);
+        assertEquals(ArcOverlayStyle.TEXT_PRIMARY, ArcOverlayStyle.batteryTint(0xFFC9D2FF, 54, false));
+        assertEquals(ArcOverlayStyle.TEXT_PRIMARY, ArcOverlayStyle.batteryTint(0xFFC9D2FF, 8, false));
+        assertEquals(ArcOverlayStyle.TEXT_PRIMARY, ArcOverlayStyle.batteryTint(0xFFC9D2FF, 85, true));
     }
 }

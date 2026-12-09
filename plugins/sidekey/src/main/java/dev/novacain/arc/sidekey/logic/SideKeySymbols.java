@@ -139,7 +139,7 @@ public final class SideKeySymbols {
     public static Method resolveInjectMethod(Class<?> inputObj) {
         if (inputObj == null) return null;
         try {
-            return inputObj.getClass().getMethod("injectInputEvent", InputEvent.class, int.class);
+            return inputObj.getMethod("injectInputEvent", InputEvent.class, int.class);
         } catch (Throwable ignored) {
             return null;
         }

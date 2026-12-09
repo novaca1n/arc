@@ -22,18 +22,15 @@ import android.text.TextUtils;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import com.novacain.arc.sdk.ArcLogger;
 import com.novacain.arc.sdk.services.SymbolResolver;
 
 import java.util.List;
+import java.util.Locale;
 
 import dev.novacain.arc.sidekey.launcher.SideKeyAppReturnHooks;
 import dev.novacain.arc.sidekey.logic.ArcOverlayStyle;
@@ -45,17 +42,22 @@ import dev.novacain.arc.sidekey.logic.StickyMotion;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
 /**
- * Bounded mini-player / battery activity window controller in SystemUI.
- * Window bounds are strictly clamped to card + button corridor (never fullscreen touchable).
+ * Bounded top-centered Mini Player and Battery Pill window controller in SystemUI.
+ * Uses pure monochrome styling (#0B0B0D / #0A0A0C, 28dp radius, 1dp #1F1F22 stroke) and
+ * damped spring enter/exit motion with swipe, outside-tap, and auto-hide dismissal.
  */
 public final class SideKeyPlayerController {
+    private static final float PLAYER_WIDTH_DP = 332f;
+    private static final float PLAYER_HEIGHT_DP = 170f;
+    private static final float BATTERY_WIDTH_DP = 248f;
+    private static final float BATTERY_HEIGHT_DP = 102f;
+
     private final Context context;
     private final Handler main;
     private final SymbolResolver resolver;
     private final ArcLogger logger;
     private final MediaSessionManager sessions;
     private final float d;
-    private final int accent, surface, foreground, secondary, onAccent;
 
     private WindowManager windows;
     private WindowManager.LayoutParams params;
@@ -66,19 +68,16 @@ public final class SideKeyPlayerController {
     private SideKeyConfig prefs;
     private int kind;
     private long duration;
-    private MediaSession.Token preferredToken;
     private MediaSession.Token seekingToken;
     private MediaController controller;
     private PlaybackState playback;
     private Intent batterySnapshot;
     private Bitmap artwork;
-    private boolean choosingSource, batteryMode, batteryListening, listening, expanded, closing, dragging, moving, pinned;
-    private float expansion, appearance;
-    private float lastExpansion = Float.NaN;
+    private boolean batteryMode, batteryListening, listening, closing, dragging, moving, pinned;
+    private float appearance;
     private long motionTime;
 
     private final StickyMotion entrance = new StickyMotion();
-    private final StickyMotion opening = new StickyMotion();
     private final StickyMotion offsetX = new StickyMotion();
     private final StickyMotion offsetY = new StickyMotion();
 
@@ -95,8 +94,8 @@ public final class SideKeyPlayerController {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (ui == null || closing || batteryMode) return;
-            safe(() -> { updatePosition(); ui.wave.invalidate(); });
-            if (ui != null && !closing) main.postDelayed(this, expanded ? 250L : 100L);
+            safe(SideKeyPlayerController.this::updatePosition);
+            if (ui != null && !closing) main.postDelayed(this, 250L);
         }
     };
     private final Runnable motionFrame = new Runnable() {
@@ -107,13 +106,20 @@ public final class SideKeyPlayerController {
                 float dt = Math.max(0.001f, Math.min(0.032f, (now - motionTime) / 1000f));
                 motionTime = now;
                 float e = SideKeyConfig.elasticity(prefs.elasticity);
-                boolean busy = entrance.stepPanel(dt, e) | opening.stepPanel(dt, e)
-                        | offsetX.step(dt, e) | offsetY.step(dt, e);
-                if (closing && entrance.value <= 0f) { closeImmediately(); return; }
+                boolean busy = entrance.stepPanel(dt, e)
+                        | offsetX.step(dt, e)
+                        | offsetY.step(dt, e);
+                if (closing && entrance.value <= 0.005f) {
+                    closeImmediately();
+                    return;
+                }
                 appearance = ButtonMorph.springProgress(entrance.value);
-                expansion = ButtonMorph.unit(opening.value);
                 render();
-                if (busy && ui != null) ui.card.postOnAnimation(this); else moving = false;
+                if (busy && ui != null) {
+                    ui.card.postOnAnimation(this);
+                } else {
+                    moving = false;
+                }
             });
         }
     };
@@ -125,11 +131,6 @@ public final class SideKeyPlayerController {
         this.logger = logger;
         this.sessions = context.getSystemService(MediaSessionManager.class);
         this.d = context.getResources().getDisplayMetrics().density;
-        this.accent = context.getColor(android.R.color.system_accent1_200);
-        this.onAccent = context.getColor(android.R.color.system_accent1_900);
-        this.surface = ArcOverlayStyle.surface(accent);
-        this.foreground = context.getColor(android.R.color.system_neutral1_50);
-        this.secondary = context.getColor(android.R.color.system_neutral2_200);
     }
 
     public boolean isShowing() { return ui != null && !closing; }
@@ -139,9 +140,15 @@ public final class SideKeyPlayerController {
     private boolean showInternal(int kind, SideKeyConfig prefs, boolean battery) {
         try {
             this.prefs = prefs;
-            if (ui != null && this.kind == kind && batteryMode == battery) {
-                if (closing) { closing = false; reveal(true); main.post(tick); arm(); }
-                else expand(!expanded);
+            if (ui != null && batteryMode == battery) {
+                if (closing) {
+                    closing = false;
+                    reveal(true);
+                    main.post(tick);
+                    arm();
+                } else {
+                    hide();
+                }
                 return true;
             }
             if (ui != null) closeImmediately();
@@ -152,7 +159,9 @@ public final class SideKeyPlayerController {
             Context wc = context.createDisplayContext(display).createWindowContext(type, null);
             windows = wc.getSystemService(WindowManager.class);
             params = new WindowManager.LayoutParams(
-                    dp(96f), dp(118f), type,
+                    dp(battery ? BATTERY_WIDTH_DP : PLAYER_WIDTH_DP),
+                    dp(battery ? BATTERY_HEIGHT_DP : PLAYER_HEIGHT_DP),
+                    type,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                             | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -166,12 +175,15 @@ public final class SideKeyPlayerController {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             params.setTitle(batteryMode ? "arc battery" : "arc mini player");
             buildUi(wc);
-            preferredToken = null; choosingSource = false;
-            expanded = closing = pinned = false; expansion = 0f; appearance = 0f;
-            entrance.snap(0f); opening.snap(0f); offsetX.snap(0f); offsetY.snap(0f);
-            lastExpansion = Float.NaN;
+
+            closing = pinned = false;
+            appearance = 0f;
+            entrance.snap(0f);
+            offsetX.snap(0f);
+            offsetY.snap(0f);
             render();
             windows.addView(ui.host, params);
+
             if (batteryMode) {
                 Intent state = context.registerReceiver(batteryReceiver,
                         new IntentFilter(Intent.ACTION_BATTERY_CHANGED), null, main, Context.RECEIVER_NOT_EXPORTED);
@@ -195,22 +207,31 @@ public final class SideKeyPlayerController {
 
     public void closeImmediately() {
         closing = true;
-        main.removeCallbacks(timeout); main.removeCallbacks(tick); main.removeCallbacks(motionFrame);
+        main.removeCallbacks(timeout);
+        main.removeCallbacks(tick);
+        main.removeCallbacks(motionFrame);
         moving = false;
         if (touchHandler != null) touchHandler.cancelHold();
         if (ui != null) ui.card.removeCallbacks(motionFrame);
         try { if (listening && sessions != null) sessions.removeOnActiveSessionsChangedListener(sessionListener); } catch (Throwable ignored) {}
         listening = false;
         if (batteryListening) { try { context.unregisterReceiver(batteryReceiver); } catch (Throwable ignored) {} }
-        batteryListening = false; batterySnapshot = null;
+        batteryListening = false;
+        batterySnapshot = null;
         try { if (controller != null) controller.unregisterCallback(mediaCallback); } catch (Throwable ignored) {}
-        controller = null; playback = null; seekingToken = null; dragging = false; artwork = null;
+        controller = null;
+        playback = null;
+        seekingToken = null;
+        dragging = false;
+        artwork = null;
         if (ui != null) {
-            ui.title.animate().cancel(); ui.artist.animate().cancel(); ui.sourceScroll.animate().cancel();
-            ui.art.setImageDrawable(null);
+            ui.title.animate().cancel();
+            ui.artist.animate().cancel();
+            if (ui.art != null) ui.art.setImageDrawable(null);
         }
-        SideKeyPlayerDrawables.MorphHost old = ui != null ? ui.host : null;
-        ui = null; touchHandler = null;
+        SideKeyPlayerDrawables.CardSurfaceHost old = ui != null ? ui.host : null;
+        ui = null;
+        touchHandler = null;
         try { if (old != null && windows != null && old.isAttachedToWindow()) windows.removeViewImmediate(old); } catch (Throwable ignored) {}
     }
 
@@ -218,8 +239,8 @@ public final class SideKeyPlayerController {
         touchHandler = new SideKeyPlayerTouchHandler(main, d, new SideKeyPlayerTouchHandler.Host() {
             @Override public void onTapCard() { safe(() -> ui.card.performClick()); }
             @Override public void onLongPressPin() { safe(() -> { pinned = !pinned; tactile(); read(); arm(); }); }
-            @Override public void onSwipeTrack(int delta) { safe(() -> { control(delta); tactile(); }); }
-            @Override public void onExpandRequested(boolean exp) { safe(() -> expand(exp)); }
+            @Override public void onSwipeTrack(int delta) { safe(() -> { if (!batteryMode) { control(delta); tactile(); } }); }
+            @Override public void onExpandRequested(boolean exp) { /* Compact single-mode card */ }
             @Override public void onDismissRequested() { safe(SideKeyPlayerController.this::hide); }
             @Override public void onOutsideTouch() { safe(() -> { if (!pinned) hide(); }); }
             @Override public void onDragChanged(float ox, float oy) { offsetX.snap(ox); offsetY.snap(oy); render(); }
@@ -229,23 +250,46 @@ public final class SideKeyPlayerController {
             @Override public void onConfigChanged() { safe(SideKeyPlayerController.this::closeImmediately); }
             @Override public void onError(Throwable t) { logger.e("sidekey: player touch error", t); closeImmediately(); }
         });
+
         ui = new SideKeyPlayerViewBuilder(
-                wc, d, batteryMode, accent, onAccent, accent, foreground, secondary,
-                touchHandler, this::playing, () -> !expanded && !closing,
+                wc, d, batteryMode, touchHandler, this::playing,
                 new SideKeyPlayerViewBuilder.Actions() {
-                    @Override public void onToggleExpand() { safe(() -> expand(!expanded)); }
+                    @Override public void onCardClick() {
+                        safe(() -> {
+                            if (batteryMode) {
+                                SideKeyPlayerBatteryBinder.openSettings(context);
+                                hide();
+                            } else {
+                                arm();
+                            }
+                        });
+                    }
                     @Override public void onArtClick() { safe(SideKeyPlayerController.this::handleArtClick); }
-                    @Override public void onClose() { hide(); }
                     @Override public void onTransport(int delta) { control(delta); }
-                    @Override public void onSourceButtonClick() { safe(() -> { if (batteryMode) openBatterySettings(); else chooseSources(!choosingSource); }); }
-                    @Override public void onSeekStart() { safe(() -> { dragging = true; seekingToken = controller == null ? null : controller.getSessionToken(); main.removeCallbacks(timeout); }); }
-                    @Override public void onSeekProgress(int p) { safe(() -> ui.elapsed.setText(formatTime((long) (duration * (p / 1000d))))); }
+                    @Override public void onSeekStart() {
+                        safe(() -> {
+                            dragging = true;
+                            seekingToken = controller == null ? null : controller.getSessionToken();
+                            main.removeCallbacks(timeout);
+                        });
+                    }
+                    @Override public void onSeekProgress(int p) {
+                        safe(() -> {
+                            if (ui != null && ui.elapsed != null) {
+                                ui.elapsed.setText(formatTime((long) (duration * (p / 1000d))));
+                            }
+                        });
+                    }
                     @Override public void onSeekStop(int p) {
                         safe(() -> {
-                            if (controller != null && seekingToken != null && seekingToken.equals(controller.getSessionToken()) && can(PlaybackState.ACTION_SEEK_TO)) {
+                            if (controller != null && seekingToken != null
+                                    && seekingToken.equals(controller.getSessionToken())
+                                    && can(PlaybackState.ACTION_SEEK_TO)) {
                                 controller.getTransportControls().seekTo((long) (duration * (p / 1000d)));
                             }
-                            dragging = false; seekingToken = null; arm();
+                            dragging = false;
+                            seekingToken = null;
+                            arm();
                         });
                     }
                     @Override public void onError(Throwable t) { closeImmediately(); }
@@ -254,8 +298,6 @@ public final class SideKeyPlayerController {
     }
 
     private void handleArtClick() {
-        if (!expanded) { expand(true); return; }
-        if (batteryMode) { openBatterySettings(); return; }
         KeyguardManager km = context.getSystemService(KeyguardManager.class);
         if (controller == null || (km != null && km.isKeyguardLocked())) return;
         PendingIntent activity = controller.getSessionActivity();
@@ -272,11 +314,6 @@ public final class SideKeyPlayerController {
         }
     }
 
-    private void openBatterySettings() {
-        SideKeyPlayerBatteryBinder.openSettings(context);
-        hide();
-    }
-
     private void pick(List<MediaController> list) {
         if (ui == null || closing || batteryMode) return;
         MediaController best = null;
@@ -286,18 +323,14 @@ public final class SideKeyPlayerController {
                 if (state != null && state.getState() == PlaybackState.STATE_PLAYING) { best = c; break; }
                 if (best == null && c.getMetadata() != null) best = c;
             }
-            if (preferredToken != null) {
-                boolean found = false;
-                for (MediaController c : list) {
-                    if (preferredToken.equals(c.getSessionToken())) { best = c; found = true; break; }
-                }
-                if (!found) preferredToken = null;
-            }
         }
         boolean same = best != null && controller != null && best.getSessionToken().equals(controller.getSessionToken());
         if (!same) {
             if (controller != null) controller.unregisterCallback(mediaCallback);
-            controller = best; dragging = false; seekingToken = null; arm();
+            controller = best;
+            dragging = false;
+            seekingToken = null;
+            arm();
             if (controller != null) controller.registerCallback(mediaCallback, main);
         }
         SideKeyAppReturnHooks.publish(context, controller, kind, logger);
@@ -307,32 +340,7 @@ public final class SideKeyPlayerController {
     private void readBattery(Intent state) {
         if (!batteryMode || ui == null || closing) return;
         if (state != null) batterySnapshot = state;
-        SideKeyPlayerBatteryBinder.bind(context, ui, batterySnapshot, accent, pinned);
-    }
-
-    private void chooseSources(boolean show) {
-        choosingSource = show;
-        for (int i = 0; i < 3; i++) ui.details.getChildAt(i).setVisibility(show ? View.GONE : View.VISIBLE);
-        ui.sourceScroll.setVisibility(show ? View.VISIBLE : View.GONE);
-        ui.sourceButton.setText(show ? SideKeyStrings.t("Back to controls", "К управлению")
-                : SideKeyStrings.t("Media sources", "Источники музыки"));
-        if (show && sessions != null) {
-            ui.populateSources(
-                    context,
-                    sessions.getActiveSessions(null),
-                    controller == null ? null : controller.getSessionToken(),
-                    d, foreground, secondary, surface, onAccent,
-                    token -> safe(() -> {
-                        preferredToken = token;
-                        pick(sessions.getActiveSessions(null));
-                        chooseSources(false);
-                        tactile();
-                    })
-            );
-        }
-        ui.sourceScroll.setAlpha(0f);
-        ui.sourceScroll.animate().alpha(1f).setDuration(180L).start();
-        arm();
+        SideKeyPlayerBatteryBinder.bind(ui, batterySnapshot, pinned);
     }
 
     private void read() {
@@ -343,34 +351,43 @@ public final class SideKeyPlayerController {
         CharSequence name = md == null ? null : md.getDescription().getTitle();
         CharSequence who = md == null ? null : md.getDescription().getSubtitle();
         CharSequence displayTitle = TextUtils.isEmpty(name)
-                ? (controller == null ? SideKeyStrings.t("No media", "Нет музыки") : SideKeyStrings.t("Unknown track", "Без названия"))
+                ? (controller == null ? SideKeyStrings.t("No media", "Нет медиа") : SideKeyStrings.t("Unknown track", "Без названия"))
                 : name;
-        CharSequence displayArtist = TextUtils.isEmpty(who) ? SideKeyStrings.t("Mini player", "Мини-плеер") : who;
-        if (pinned) displayArtist = displayArtist + SideKeyStrings.t(" · Pinned", " · Закреплён");
-        boolean changed = !TextUtils.equals(ui.title.getText(), displayTitle) || !TextUtils.equals(ui.artist.getText(), displayArtist);
+        CharSequence displayArtist = TextUtils.isEmpty(who) ? SideKeyStrings.t("Mini Player", "Мини-плеер") : who;
+        if (pinned) displayArtist = displayArtist + SideKeyStrings.t(" · Pinned", " · Закреплено");
+
+        boolean changed = !TextUtils.equals(ui.title.getText(), displayTitle)
+                || !TextUtils.equals(ui.artist.getText(), displayArtist);
         ui.title.setText(displayTitle);
         ui.artist.setText(displayArtist);
+
         Bitmap nextArt = md == null ? null : md.getDescription().getIconBitmap();
         if (nextArt != artwork) {
             artwork = nextArt;
-            ui.art.setImageBitmap(artwork);
-            ui.host.setTint(SideKeyPlayerPalette.tint(artwork, accent));
+            if (artwork != null && !artwork.isRecycled()) {
+                ui.art.setImageBitmap(artwork);
+                ui.host.setSurfaceColor(ArcOverlayStyle.surface(SideKeyPlayerPalette.tint(artwork)));
+            } else {
+                ui.art.setImageDrawable(ui.artPlaceholder);
+                ui.host.setSurfaceColor(ArcOverlayStyle.PLAYER_SURFACE);
+            }
         }
         duration = md == null ? 0L : Math.max(0L, md.getLong(MediaMetadata.METADATA_KEY_DURATION));
         ui.previous.setEnabled(can(PlaybackState.ACTION_SKIP_TO_PREVIOUS));
         ui.next.setEnabled(can(PlaybackState.ACTION_SKIP_TO_NEXT));
         ui.play.setEnabled(can(PlaybackState.ACTION_PLAY_PAUSE | (playing() ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY)));
         ui.play.setContentDescription(playing() ? SideKeyStrings.t("Pause", "Пауза") : SideKeyStrings.t("Play", "Воспроизвести"));
-        ui.seek.setEnabled(duration > 0L && can(PlaybackState.ACTION_SEEK_TO));
-        if (dragging && !ui.seek.isEnabled()) { dragging = false; seekingToken = null; arm(); }
+        ui.progressBar.setEnabled(duration > 0L && can(PlaybackState.ACTION_SEEK_TO));
+        if (dragging && !ui.progressBar.isEnabled()) { dragging = false; seekingToken = null; arm(); }
         ui.play.invalidate();
-        ui.wave.invalidate();
         updatePosition();
         if (changed) {
-            ui.title.animate().cancel(); ui.artist.animate().cancel();
-            ui.title.setAlpha(0.6f); ui.artist.setAlpha(0.6f);
-            ui.title.animate().alpha(1f).setDuration(180L).start();
-            ui.artist.animate().alpha(1f).setDuration(180L).start();
+            ui.title.animate().cancel();
+            ui.artist.animate().cancel();
+            ui.title.setAlpha(0.65f);
+            ui.artist.setAlpha(0.65f);
+            ui.title.animate().alpha(1f).setDuration(160L).start();
+            ui.artist.animate().alpha(1f).setDuration(160L).start();
         }
     }
 
@@ -383,84 +400,51 @@ public final class SideKeyPlayerController {
             pos = (long) Math.max(0d, Math.min(Long.MAX_VALUE, now));
         }
         if (duration > 0L) pos = Math.min(duration, pos);
-        ui.seek.setProgress(duration > 0L ? (int) Math.min(1000L, pos * 1000d / duration) : 0);
-        ui.elapsed.setText(formatTime(pos));
-        ui.total.setText(duration > 0L ? formatTime(duration) : "—");
-    }
-
-    private void applyBounds() {
-        WindowMetrics metrics = windows.getCurrentWindowMetrics();
-        Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        int rotation = display == null ? 0 : display.getRotation();
-        float sizeProgress = ButtonMorph.springProgress(opening.value);
-        int width = dp(batteryMode ? 212f + 24f * sizeProgress : 248f + 30f * sizeProgress);
-        int height = dp(batteryMode ? 74f + 154f * sizeProgress : 177f + 84f * sizeProgress);
-        SideKeyPlayerLayout.Bounds b = SideKeyPlayerLayout.place(
-                prefs.right[kind], prefs.y[kind], rotation,
-                metrics.getBounds().width(), metrics.getBounds().height(), width, height,
-                safe.left, safe.top, safe.right, safe.bottom, dp(8f)
-        );
-        int x = Math.max(safe.left, Math.min(metrics.getBounds().width() - safe.right - b.width, b.x + Math.round(offsetX.value)));
-        int y = Math.max(safe.top, Math.min(metrics.getBounds().height() - safe.bottom - b.height, b.y + Math.round(offsetY.value)));
-        ButtonMorph.Anchor a = ButtonMorph.anchor(prefs.right[kind], prefs.y[kind], rotation, metrics.getBounds().width(), metrics.getBounds().height());
-        ButtonMorph.Frame frame = ui.host.frame;
-        frame.setDocked(a, x, y, b.width, b.height, appearance, d, dp(22f + 4f * expansion));
-        int wx = Math.max(0, Math.min(Math.min(x, (int) Math.floor(frame.left)), (int) a.x - dp(14f)));
-        int wy = Math.max(0, Math.min(Math.min(y, (int) Math.floor(frame.top)), (int) a.y - dp(14f)));
-        int right = Math.min(metrics.getBounds().width(), Math.max(Math.max(x + b.width, (int) Math.ceil(frame.left + frame.width)), (int) Math.ceil(a.x) + dp(14f)));
-        int bottom = Math.min(metrics.getBounds().height(), Math.max(Math.max(y + b.height, (int) Math.ceil(frame.top + frame.height)), (int) Math.ceil(a.y) + dp(14f)));
-        int flags = (closing || appearance < 0.72f)
-                ? params.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                : params.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
-        boolean changed = params.x != wx || params.y != wy || params.width != right - wx
-                || params.height != bottom - wy || params.flags != flags;
-        params.x = wx; params.y = wy; params.width = right - wx; params.height = bottom - wy; params.flags = flags;
-        ui.host.edge = a.edge;
-        ui.host.appearance = appearance;
-        frame.left -= wx;
-        frame.top -= wy;
-        FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) ui.card.getLayoutParams();
-        if (cp.width != b.width || cp.height != b.height) {
-            cp.width = b.width; cp.height = b.height; ui.card.setLayoutParams(cp);
-        }
-        ui.card.setTranslationX(frame.left + (frame.width - b.width) / 2f);
-        ui.card.setTranslationY(frame.top + (frame.height - b.height) / 2f);
-        if (changed && ui.host.isAttachedToWindow()) windows.updateViewLayout(ui.host, params);
-        ui.host.invalidate();
+        ui.progressBar.setProgress(duration > 0L ? (int) Math.min(1000L, pos * 1000d / duration) : 0);
+        if (ui.elapsed != null) ui.elapsed.setText(formatTime(pos));
+        if (ui.total != null) ui.total.setText(duration > 0L ? formatTime(duration) : "--:--");
     }
 
     private void render() {
         if (ui == null) return;
-        applyBounds();
-        if (expansion != lastExpansion) {
-            lastExpansion = expansion;
-            int artSize = dp(42f + 4f * expansion);
-            LinearLayout.LayoutParams artLp = (LinearLayout.LayoutParams) ui.art.getLayoutParams();
-            if (artLp.width != artSize) { artLp.width = artLp.height = artSize; ui.art.setLayoutParams(artLp); }
-            ui.header.setContentDescription(expanded ? SideKeyStrings.t("Collapse player", "Свернуть плеер") : SideKeyStrings.t("Expand player", "Развернуть плеер"));
-            boolean showDetails = !batteryMode || expansion > 0.01f;
-            ui.details.setVisibility(showDetails ? View.VISIBLE : View.INVISIBLE);
-            ui.sourceButton.setVisibility(expansion > 0.35f ? View.VISIBLE : View.GONE);
-            ui.details.setImportantForAccessibility(showDetails
-                    ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int cardW = dp(batteryMode ? BATTERY_WIDTH_DP : PLAYER_WIDTH_DP);
+        int cardH = dp(batteryMode ? BATTERY_HEIGHT_DP : PLAYER_HEIGHT_DP);
+        SideKeyPlayerLayout.Bounds b = SideKeyPlayerLayout.placeTop(
+                metrics.getBounds().width(), metrics.getBounds().height(),
+                cardW, cardH,
+                safe.left, safe.top, safe.right, safe.bottom,
+                dp(14f), dp(10f)
+        );
+        float p = appearance;
+        float clampedAlpha = ButtonMorph.unit(p);
+        float slideY = dp(-24f) * (1f - p);
+        float scale = 0.94f + 0.06f * clampedAlpha;
+
+        int wx = Math.max(0, Math.min(metrics.getBounds().width() - b.width, b.x + Math.round(offsetX.value)));
+        int wy = Math.max(0, Math.min(metrics.getBounds().height() - b.height, b.y + Math.round(offsetY.value + slideY)));
+        int flags = (closing || clampedAlpha < 0.65f)
+                ? params.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                : params.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        boolean changed = params.x != wx || params.y != wy || params.width != b.width
+                || params.height != b.height || params.flags != flags;
+        params.x = wx;
+        params.y = wy;
+        params.width = b.width;
+        params.height = b.height;
+        params.flags = flags;
+        if (changed && ui.host.isAttachedToWindow()) {
+            windows.updateViewLayout(ui.host, params);
         }
-        float artReveal = ButtonMorph.phase(appearance, 0.3f, 0.78f);
-        float labelReveal = ButtonMorph.phase(appearance, 0.46f, 0.94f);
-        ui.art.setAlpha(artReveal);
-        float artScale = 0.88f + 0.12f * artReveal;
-        ui.art.setScaleX(artScale); ui.art.setScaleY(artScale);
-        ui.labels.setAlpha(labelReveal);
-        ui.labels.setTranslationY(dp(6f) * (1f - labelReveal));
-        ui.wave.setAlpha(ButtonMorph.phase(appearance, 0.62f, 1f) * (1f - ButtonMorph.phase(expansion, 0.02f, 0.5f)));
-        ui.close.setVisibility(expansion > 0.46f ? View.VISIBLE : View.GONE);
-        boolean closeEnabled = expanded && expansion > 0.78f;
-        if (ui.close.isEnabled() != closeEnabled) ui.close.setEnabled(closeEnabled);
-        ui.close.setAlpha(labelReveal * ButtonMorph.phase(expansion, 0.46f, 0.9f));
-        float detailsReveal = batteryMode ? ButtonMorph.phase(expansion, 0.22f, 0.89f) : 1f;
-        ui.details.setAlpha(labelReveal * detailsReveal);
-        ui.details.setTranslationY(dp(12f) * (1f - detailsReveal));
-        ui.transport.setAlpha(batteryMode ? 0f : labelReveal);
-        ui.sourceButton.setAlpha(ButtonMorph.phase(expansion, 0.54f, 1f));
+
+        ui.host.setAlpha(clampedAlpha);
+        ui.host.setTranslationY(0f);
+        ui.host.setPivotX(b.width * 0.5f);
+        ui.host.setPivotY(0f);
+        ui.host.setScaleX(scale);
+        ui.host.setScaleY(scale);
     }
 
     private void control(int action) {
@@ -474,26 +458,24 @@ public final class SideKeyPlayerController {
                 if (playing() && can(PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)) t.pause();
                 else if (!playing() && can(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PLAY_PAUSE)) t.play();
             }
+            tactile();
             arm();
         });
     }
 
-    private void expand(boolean value) {
-        if (ui == null || closing) return;
-        if (!value && choosingSource) chooseSources(false);
-        expanded = value;
-        opening.target = value ? 1f : 0f;
-        tactile(); move(); arm();
-    }
-
     private void reveal(boolean show) { entrance.target = show ? 1f : 0f; move(); }
     private void hide() { if (ui == null || closing) return; closing = true; main.removeCallbacks(timeout); main.removeCallbacks(tick); reveal(false); }
-    private void arm() { main.removeCallbacks(timeout); if (ui != null && !closing && !pinned) main.postDelayed(timeout, expanded ? 15000L : 6000L); }
+    private void arm() { main.removeCallbacks(timeout); if (ui != null && !closing && !pinned) main.postDelayed(timeout, batteryMode ? 4500L : 6500L); }
     private void move() { if (moving || ui == null) return; moving = true; motionTime = SystemClock.uptimeMillis(); ui.card.postOnAnimation(motionFrame); }
     private void tactile() { if (prefs != null && prefs.haptics && ui != null) ui.card.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
     private boolean playing() { return playback != null && playback.getState() == PlaybackState.STATE_PLAYING; }
     private boolean can(long action) { return playback != null && (playback.getActions() & action) != 0L; }
     private int dp(float v) { return Math.round(v * d); }
-    private static String formatTime(long millis) { long s = Math.max(0L, millis / 1000L); return s / 60L + ":" + (s % 60L < 10L ? "0" : "") + s % 60L; }
+
+    static String formatTime(long millis) {
+        long s = Math.max(0L, millis / 1000L);
+        return String.format(Locale.US, "%02d:%02d", s / 60L, s % 60L);
+    }
+
     private void safe(Runnable r) { try { r.run(); } catch (Throwable t) { logger.e("sidekey: player error", t); closeImmediately(); } }
 }

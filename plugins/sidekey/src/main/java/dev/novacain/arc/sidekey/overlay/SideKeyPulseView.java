@@ -4,93 +4,158 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PathMeasure;
-import android.graphics.Typeface;
+import android.graphics.RectF;
 import android.os.SystemClock;
-import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewConfiguration;
 
-import dev.novacain.arc.sidekey.logic.ArcGlass;
 import dev.novacain.arc.sidekey.logic.ArcOverlayStyle;
 import dev.novacain.arc.sidekey.logic.ButtonMorph;
+import dev.novacain.arc.sidekey.logic.LiquidPillGeometry;
 import dev.novacain.arc.sidekey.logic.StickyMotion;
 import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
+/**
+ * Hardware-accelerated SystemUI view rendering the Liquid Detach vertical black pill
+ * with concave mercury-like bezel detachment, floating 9dp gap, hairline #242428 stroke,
+ * and centered monochrome vector icons with action micro-motion.
+ */
 public final class SideKeyPulseView extends View implements Runnable {
     private static final long HOLD_WATCHDOG_MS = 3000L;
 
     private static final class Pulse {
-        final StickyMotion edge = new StickyMotion();
-        final StickyMotion label = new StickyMotion();
+        final StickyMotion emerge = new StickyMotion();
         final StickyMotion iconMix = new StickyMotion();
-        long started;
+        final StickyMotion impulse = new StickyMotion();
+        final StickyMotion holdAnim = new StickyMotion();
+        long holdStarted;
+        long iconChangedAt;
         long expires;
-        long messageUntil;
-        String text = "";
         String icon = "stock";
         String prior = "stock";
     }
 
     private final Pulse[] pulses = {new Pulse(), new Pulse(), new Pulse(), new Pulse()};
-    private final ArcGlass glass = new ArcGlass();
-    private final Path edge = new Path();
-    private final Path fill = new Path();
-    private final Path progress = new Path();
-    private final PathMeasure measure = new PathMeasure();
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final LiquidPillGeometry.State geom = new LiquidPillGeometry.State();
+    private final Path pillPath = new Path();
+    private final Path bridgePath = new Path();
+    private final Path unifiedPath = new Path();
+    private final RectF pillRect = new RectF();
+    private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final SideKeyGlyph glyph = new SideKeyGlyph();
     private final Runnable onIdle;
     private final float density;
-    private final int accent;
     private long lastFrame;
     SideKeyConfig prefs = new SideKeyConfig();
 
     public SideKeyPulseView(Context context, Runnable onIdle) {
         super(context);
         this.onIdle = onIdle;
-        density = getResources().getDisplayMetrics().density;
-        accent = context.getColor(android.R.color.system_accent1_200);
-        text.setColor(0xFFF7F5FF);
-        text.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
-        text.setTextSize(13f * getResources().getDisplayMetrics().scaledDensity);
+        this.density = getResources().getDisplayMetrics().density;
+        fillPaint.setStyle(Paint.Style.FILL);
+        fillPaint.setColor(ArcOverlayStyle.PURE_BLACK);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(Math.max(1f, density));
+        borderPaint.setStrokeJoin(Paint.Join.ROUND);
+        borderPaint.setColor(ArcOverlayStyle.PILL_BORDER);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    public void showMessage(int kind, String message, String icon) {
+    /**
+     * Triggers or updates the floating vertical black pill for an executed action.
+     * Rapid repeated calls pulse the existing pill cleanly without hiding it.
+     */
+    public void showAction(int kind, String icon) {
+        if (kind < 0 || kind >= pulses.length) return;
         Pulse pulse = pulses[kind];
         long now = SystemClock.uptimeMillis();
-        pulse.text = message;
+        String nextIcon = (icon == null || icon.isEmpty()) ? defaultIconFor(kind) : icon;
+        boolean alreadyVisible = pulse.emerge.value > 0.25f;
+
         pulse.prior = pulse.icon;
-        pulse.icon = icon == null ? "stock" : icon;
-        pulse.iconMix.snap(0f);
-        pulse.iconMix.target = 1f;
-        pulse.started = 0L;
-        pulse.messageUntil = now + ("camera".equals(icon) ? 700L : 1450L);
-        pulse.expires = pulse.messageUntil;
-        pulse.label.target = 1f;
-        pulse.edge.target = 1f;
+        pulse.icon = nextIcon;
+        pulse.iconChangedAt = now;
+        pulse.holdStarted = 0L;
+        pulse.holdAnim.target = 0f;
+        pulse.expires = now + LiquidPillGeometry.autoHideDelayMs(nextIcon);
+
+        if (alreadyVisible) {
+            // Elastic impulse on rapid press or hold completion without retracting
+            pulse.iconMix.snap(0f);
+            pulse.iconMix.target = 1f;
+            pulse.impulse.value = 0.25f;
+            pulse.impulse.velocity = 8.5f;
+            pulse.impulse.target = 0f;
+        } else {
+            pulse.iconMix.snap(1f);
+            pulse.impulse.snap(0f);
+        }
+        pulse.emerge.target = 1f;
         schedule();
     }
 
-    public void preview(int kind) {
-        Pulse pulse = pulses[kind];
-        pulse.started = 0L;
-        pulse.expires = SystemClock.uptimeMillis() + 850L;
-        pulse.label.target = 0f;
-        pulse.messageUntil = 0;
-        pulse.edge.target = 1f;
-        schedule();
-    }
-
-    public void press(int kind, boolean down) {
+    /** Shows a live calibration preview of the floating black pill at the calibrated button position. */
+    public void preview(int kind, String actionIcon) {
+        if (kind < 0 || kind >= pulses.length) return;
         Pulse pulse = pulses[kind];
         long now = SystemClock.uptimeMillis();
-        pulse.started = down ? now : 0L;
-        pulse.expires = Math.max(pulse.messageUntil, now + (down ? HOLD_WATCHDOG_MS : 135L));
-        pulse.edge.target = 1f;
+        String icon = (actionIcon == null || actionIcon.isEmpty() || "stock".equals(actionIcon))
+                ? defaultIconFor(kind) : actionIcon;
+        boolean alreadyVisible = pulse.emerge.value > 0.25f;
+        pulse.prior = pulse.icon;
+        pulse.icon = icon;
+        pulse.iconChangedAt = now;
+        pulse.holdStarted = 0L;
+        pulse.holdAnim.target = 0f;
+        pulse.expires = now + 950L;
+        if (alreadyVisible) {
+            pulse.impulse.value = 0.2f;
+            pulse.impulse.velocity = 6.0f;
+            pulse.impulse.target = 0f;
+            pulse.iconMix.snap(0f);
+            pulse.iconMix.target = 1f;
+        } else {
+            pulse.iconMix.snap(1f);
+        }
+        pulse.emerge.target = 1f;
         schedule();
+    }
+
+    /** Handles physical key down / up feedback (including hold stretch while pressed). */
+    public void press(int kind, boolean down) {
+        if (kind < 0 || kind >= pulses.length) return;
+        Pulse pulse = pulses[kind];
+        long now = SystemClock.uptimeMillis();
+        if (down) {
+            if (pulse.emerge.value <= 0.15f) {
+                pulse.icon = defaultIconFor(kind);
+                pulse.prior = pulse.icon;
+                pulse.iconMix.snap(1f);
+            } else {
+                // Already open (e.g. rapid taps): give a subtle elastic pulse
+                pulse.impulse.value = 0.18f;
+                pulse.impulse.velocity = 6.5f;
+                pulse.impulse.target = 0f;
+            }
+            pulse.holdStarted = now;
+            pulse.expires = Math.max(pulse.expires, now + HOLD_WATCHDOG_MS);
+            pulse.emerge.target = 1f;
+        } else {
+            pulse.holdStarted = 0L;
+            pulse.holdAnim.target = 0f;
+            pulse.expires = Math.max(pulse.expires, now + 260L);
+        }
+        schedule();
+    }
+
+    private static String defaultIconFor(int kind) {
+        return switch (kind) {
+            case SideKeyConfig.VOLUME_UP -> "vol_up";
+            case SideKeyConfig.VOLUME_DOWN -> "vol_down";
+            case SideKeyConfig.POWER -> "power";
+            default -> "stock";
+        };
     }
 
     private void schedule() {
@@ -102,128 +167,172 @@ public final class SideKeyPulseView extends View implements Runnable {
     public void resetAll() {
         removeCallbacks(this);
         lastFrame = 0L;
-        for (Pulse pulse : pulses) {
-            pulse.edge.snap(0f);
-            pulse.label.snap(0f);
+        for (int i = 0; i < pulses.length; i++) {
+            Pulse pulse = pulses[i];
+            pulse.emerge.snap(0f);
             pulse.iconMix.snap(1f);
-            pulse.started = pulse.expires = pulse.messageUntil = 0;
-            pulse.text = "";
-            pulse.icon = pulse.prior = "stock";
+            pulse.impulse.snap(0f);
+            pulse.holdAnim.snap(0f);
+            pulse.holdStarted = 0L;
+            pulse.iconChangedAt = 0L;
+            pulse.expires = 0L;
+            pulse.icon = defaultIconFor(i);
+            pulse.prior = pulse.icon;
         }
     }
 
-    @Override protected void onDetachedFromWindow() {
+    @Override
+    protected void onDetachedFromWindow() {
         resetAll();
         super.onDetachedFromWindow();
     }
 
-    @Override public void run() {
+    @Override
+    public void run() {
         if (!isAttachedToWindow()) return;
         long now = SystemClock.uptimeMillis();
-        float dt = Math.max(.001f, Math.min(.032f, (now - lastFrame) / 1000f));
+        float dt = Math.max(0.001f, Math.min(0.032f, (now - lastFrame) / 1000f));
         lastFrame = now;
-        float elastic = prefs.elasticity;
+        float elastic = SideKeyConfig.elasticity(prefs.elasticity);
+        float longPressMs = Math.max(250f, ViewConfiguration.getLongPressTimeout());
         boolean active = false;
+
         for (Pulse pulse : pulses) {
             if (now >= pulse.expires) {
-                pulse.edge.target = 0f;
-                pulse.started = 0L;
+                pulse.emerge.target = 0f;
+                pulse.holdStarted = 0L;
+                pulse.holdAnim.target = 0f;
+            } else if (pulse.holdStarted > 0L) {
+                float holdRatio = Math.min(1f, (now - pulse.holdStarted) / longPressMs);
+                pulse.holdAnim.target = holdRatio;
             }
-            if (now >= pulse.messageUntil) pulse.label.target = 0f;
-            active |= pulse.edge.stepPanel(dt, elastic) | pulse.label.stepPanel(dt, elastic)
-                    | pulse.iconMix.stepPanel(dt, elastic) | pulse.edge.target != 0f;
+            boolean microActive = pulse.iconChangedAt > 0L && (now - pulse.iconChangedAt) < 420L;
+            active |= pulse.emerge.stepPanel(dt, elastic)
+                    | pulse.iconMix.stepPanel(dt, elastic)
+                    | pulse.impulse.stepPanel(dt, elastic)
+                    | pulse.holdAnim.step(dt, elastic)
+                    | (pulse.emerge.target != 0f)
+                    | microActive;
         }
         invalidate();
-        if (active) postOnAnimation(this);
-        else onIdle.run();
+        if (active) {
+            postOnAnimation(this);
+        } else {
+            onIdle.run();
+        }
     }
 
-    @Override protected void onDraw(Canvas canvas) {
+    @Override
+    protected void onDraw(Canvas canvas) {
         int rotation = getDisplay() == null ? 0 : getDisplay().getRotation();
         long now = SystemClock.uptimeMillis();
         for (int kind = 0; kind < pulses.length; kind++) {
             Pulse pulse = pulses[kind];
-            if (pulse.edge.value <= .002f && pulse.label.value <= .002f) continue;
-            ButtonMorph.Anchor anchor = ButtonMorph.anchor(prefs.right[kind], prefs.y[kind], rotation, getWidth(), getHeight());
-            float hold = pulse.started == 0 ? 0f : Math.min(1f,
-                    (now - pulse.started) / (float) ViewConfiguration.getLongPressTimeout());
-            int tint = tint(pulse.icon, pulse.label.value);
+            if (pulse.emerge.value <= 0.002f) continue;
+
+            ButtonMorph.Anchor anchor = ButtonMorph.anchor(
+                    prefs.right[kind], prefs.y[kind], rotation, getWidth(), getHeight());
+            LiquidPillGeometry.evaluate(
+                    pulse.emerge.value,
+                    pulse.holdAnim.value,
+                    Math.max(0f, pulse.impulse.value),
+                    density,
+                    prefs.edgeSize,
+                    geom
+            );
+            if (!geom.visible) continue;
+
             canvas.save();
             canvas.translate(anchor.x, anchor.y);
             canvas.rotate(anchor.edge * 90f);
-            drawEdge(canvas, pulse.edge.value, hold, tint);
+            // Clip strictly to the visible screen interior (x <= 0)
+            canvas.clipRect(-getWidth() - getHeight(), -getHeight(), 0f, getHeight());
+
+            drawLiquidPill(canvas);
+            drawPillIcon(canvas, anchor, pulse, now);
             canvas.restore();
-            drawLabel(canvas, anchor, pulse, tint);
         }
     }
 
-    private int tint(String icon, float reveal) {
-        if (reveal <= .01f) return accent;
-        return switch (icon) {
-            case "torch_on" -> 0xFFFFCF85;
-            case "torch_off" -> 0xFFAEA5A2;
-            default -> accent;
-        };
-    }
+    private void drawLiquidPill(Canvas canvas) {
+        float halfH = geom.height * 0.5f;
+        pillRect.set(geom.innerX, -halfH, geom.outerX, halfH);
+        pillPath.reset();
+        pillPath.addRoundRect(pillRect, geom.cornerRadius, geom.cornerRadius, Path.Direction.CW);
 
-    private void drawEdge(Canvas canvas, float reveal, float hold, int tint) {
-        float half = 36f * density * prefs.edgeSize;
-        float depth = ArcOverlayStyle.depth(prefs.edgeSize * density, reveal, hold);
-        float[] coordinates = ArcOverlayStyle.edgeCurve(depth, half);
-        edge.reset();
-        edge.moveTo(0f, -half);
-        for (int i = 0; i < coordinates.length; i += 6) {
-            edge.cubicTo(coordinates[i], coordinates[i + 1], coordinates[i + 2], coordinates[i + 3],
-                    coordinates[i + 4], coordinates[i + 5]);
+        Path silhouette = pillPath;
+        if (geom.bridgeActive) {
+            buildBridgePath();
+            unifiedPath.reset();
+            if (unifiedPath.op(pillPath, bridgePath, Path.Op.UNION)) {
+                silhouette = unifiedPath;
+            }
         }
-        fill.set(edge);
-        fill.close();
-        glass.draw(canvas, fill, tint, density, reveal * prefs.edgeIntensity);
-        if (hold > 0f) {
-            measure.setPath(edge, false);
-            progress.reset();
-            measure.getSegment(0f, measure.getLength() * hold, progress, true);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.7f * density);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(tint);
-            canvas.drawPath(progress, paint);
-        }
-    }
 
-    private void drawLabel(Canvas canvas, ButtonMorph.Anchor anchor, Pulse pulse, int tint) {
-        float opacity = ButtonMorph.unit(pulse.label.value);
-        if (opacity < .005f || pulse.text.isEmpty()) return;
-        String label = TextUtils.ellipsize(pulse.text, new android.text.TextPaint(text), 150f * density,
-                TextUtils.TruncateAt.END).toString();
-        float width = text.measureText(label) + 52f * density;
-        float height = 41f * density;
-        float gap = (8f + 18f * opacity) * density;
-        float left = switch (anchor.edge) {
-            case 0 -> anchor.x - width - gap;
-            case 2 -> anchor.x + gap;
-            default -> anchor.x - width / 2f;
-        };
-        float top = switch (anchor.edge) {
-            case 1 -> anchor.y - height - gap;
-            case 3 -> anchor.y + gap;
-            default -> anchor.y - height / 2f;
-        };
-        left = Math.max(gap, Math.min(getWidth() - width - gap, left));
-        top = Math.max(gap, Math.min(getHeight() - height - gap, top));
+        // Pure black #000000 fill
+        canvas.drawPath(silhouette, fillPaint);
+
+        // Crisp 1dp hairline border (#242428) clipped slightly inside x <= -0.5dp when attached to bezel
         canvas.save();
-        canvas.translate(left, top);
-        float scale = .9f + .1f * pulse.label.value;
-        canvas.scale(scale, scale, width / 2f, height / 2f);
-        fill.reset();
-        fill.addRoundRect(0f, 0f, width, height, 17f * density, 17f * density, Path.Direction.CW);
-        glass.draw(canvas, fill, tint, density, opacity * prefs.edgeIntensity);
+        if (geom.bridgeActive || geom.outerX > -0.5f * density) {
+            canvas.clipRect(-getWidth() - getHeight(), -getHeight(), -0.5f * density, getHeight());
+        }
+        canvas.drawPath(silhouette, borderPaint);
+        canvas.restore();
+    }
+
+    private void buildBridgePath() {
+        bridgePath.reset();
+        float bezelX = 0.5f * density; // slightly past bezel so union clips cleanly at x = 0
+        float bY = geom.bezelHalfY;
+        float jX = geom.pillJoinX;
+        float jY = geom.pillJoinHalfY;
+        float wX = geom.waistX;
+        float wY = geom.waistHalfY;
+
+        bridgePath.moveTo(bezelX, -bY);
+        // Concave upper curve from bezel into pill outer flank
+        bridgePath.cubicTo(
+                wX * 0.45f, -bY * 0.72f,
+                wX, -wY,
+                jX, -jY
+        );
+        bridgePath.lineTo(jX, jY);
+        // Concave lower curve back from pill outer flank to bezel
+        bridgePath.cubicTo(
+                wX, wY,
+                wX * 0.45f, bY * 0.72f,
+                bezelX, bY
+        );
+        bridgePath.close();
+    }
+
+    private void drawPillIcon(Canvas canvas, ButtonMorph.Anchor anchor, Pulse pulse, long now) {
+        float alpha = geom.iconAlpha;
+        if (alpha <= 0.01f) return;
+
+        float elapsedSec = pulse.iconChangedAt > 0L ? (now - pulse.iconChangedAt) / 1000f : 1f;
+        float rotDeg = LiquidPillGeometry.iconRotationDegrees(pulse.icon, elapsedSec);
+        float shakePx = LiquidPillGeometry.iconShakeDp(pulse.icon, elapsedSec) * density;
+        float popScale = LiquidPillGeometry.iconPopScale(pulse.icon, elapsedSec);
+
+        float baseRadius = 11.5f * density * Math.max(0.75f, Math.min(1.35f, prefs.edgeSize)) * geom.iconScale;
         float blend = ButtonMorph.unit(pulse.iconMix.value);
-        glyph.draw(canvas, pulse.prior, 21f * density, height / 2f, 9f * density, tint, opacity * (1f - blend));
-        glyph.draw(canvas, pulse.icon, 21f * density, height / 2f, (7f + 2f * pulse.iconMix.value) * density,
-                tint, opacity * blend);
-        text.setAlpha(Math.round(255f * opacity));
-        canvas.drawText(label, 38f * density, height / 2f - (text.ascent() + text.descent()) / 2f, text);
+
+        canvas.save();
+        canvas.translate(geom.centerX, 0f);
+        // Keep the icon upright in all 4 screen orientations
+        canvas.rotate(-anchor.edge * 90f);
+
+        if (blend < 0.99f && !pulse.prior.equals(pulse.icon)) {
+            float outRadius = baseRadius * (0.86f + 0.14f * (1f - blend));
+            glyph.draw(canvas, pulse.prior, 0f, 0f, outRadius, ArcOverlayStyle.TEXT_PRIMARY, alpha * (1f - blend));
+        }
+
+        canvas.translate(shakePx, 0f);
+        canvas.rotate(rotDeg);
+        float inRadius = baseRadius * (0.86f + 0.14f * blend) * popScale;
+        glyph.draw(canvas, pulse.icon, 0f, 0f, inRadius, ArcOverlayStyle.TEXT_PRIMARY, alpha * blend);
         canvas.restore();
     }
 }

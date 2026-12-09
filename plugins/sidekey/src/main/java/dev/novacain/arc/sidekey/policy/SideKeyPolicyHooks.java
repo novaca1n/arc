@@ -24,6 +24,7 @@ import java.lang.reflect.Method;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import dev.novacain.arc.sidekey.logic.LiquidPillGeometry;
 import dev.novacain.arc.sidekey.logic.SideKeyGesture;
 import dev.novacain.arc.sidekey.logic.SideKeySymbols;
 import dev.novacain.arc.sidekey.prefs.SideKeyBinding;
@@ -285,13 +286,26 @@ public final class SideKeyPolicyHooks {
                 if ("stock".equals(action)) {
                     if (physical == null) return;
                     replay(physical, kind);
+                    emit(SideKeyConfig.ESSENTIAL, "result", action, "");
                 } else if ("screenshot".equals(action)) {
-                    injectPair(KeyEvent.KEYCODE_SYSRQ, 0, -1, 0, 0, 30L);
+                    LiquidPillGeometry.runScreenshotSequence(
+                            () -> emit(SideKeyConfig.ESSENTIAL, "prepare", "screenshot", ""),
+                            () -> {
+                                try {
+                                    injectPair(KeyEvent.KEYCODE_SYSRQ, 0, -1, 0, 0, 30L);
+                                    return true;
+                                } catch (Throwable t) {
+                                    logger.e("sidekey: screenshot inject failed", t);
+                                    return false;
+                                }
+                            },
+                            () -> emit(SideKeyConfig.ESSENTIAL, "result", "screenshot", ""),
+                            () -> emit(SideKeyConfig.ESSENTIAL, "error", "screenshot", ""),
+                            main::postDelayed
+                    );
                 } else {
                     emit(SideKeyConfig.ESSENTIAL, "action", action, app);
-                    return;
                 }
-                emit(SideKeyConfig.ESSENTIAL, "result", action, "");
             } catch (Throwable t) {
                 logger.e("sidekey: action dispatch failed", t);
                 emit(SideKeyConfig.ESSENTIAL, "error", action, "");

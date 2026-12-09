@@ -21,7 +21,6 @@ import com.novacain.arc.sdk.PluginPrefs;
 import com.novacain.arc.sdk.services.SymbolResolver;
 
 import dev.novacain.arc.sidekey.launcher.SideKeyAppReturnHooks;
-import dev.novacain.arc.sidekey.logic.SideKeyStrings;
 import dev.novacain.arc.sidekey.logic.SideKeySymbols;
 import dev.novacain.arc.sidekey.player.SideKeyPlayerController;
 import dev.novacain.arc.sidekey.policy.SideKeyPolicyHooks;
@@ -29,8 +28,12 @@ import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
 
 /**
  * Main-process SystemUI overlay controller (`com.android.systemui` only).
- * Manages the non-touchable trusted pulse overlay (`TYPE_STATUS_BAR_SUB_PANEL` + `PRIVATE_FLAG_TRUSTED_OVERLAY`)
- * and delegates mini-player / battery activity rendering to [SideKeyPlayerController].
+ * Manages the non-touchable Liquid Detach pill overlay (`TYPE_STATUS_BAR_SUB_PANEL` +
+ * `PRIVATE_FLAG_TRUSTED_OVERLAY` + capture exclusion) and delegates Mini Player / Battery Pill
+ * rendering to {@link SideKeyPlayerController}.
+ *
+ * <p>Preserves fix 693b104: {@link SideKeyActions} / {@code CameraManager} are never touched on
+ * SystemUI startup and are only initialized lazily on first Flashlight invocation.
  */
 public final class SideKeyOverlayController {
     private final ArcContext arcContext;
@@ -123,7 +126,7 @@ public final class SideKeyOverlayController {
                 } else if ("player".equals(current.previewAction) && current.miniPlayer) {
                     ensurePlayer().show(current.previewKind, current);
                 } else {
-                    previewEdge(current.previewKind, current);
+                    previewEdge(current.previewKind, current.previewAction, current);
                 }
             } catch (Throwable t) {
                 logger.e("sidekey: calibration preview failed", t);
@@ -143,14 +146,19 @@ public final class SideKeyOverlayController {
             clearAll();
             return;
         }
+        if ("prepare".equals(phase) && "screenshot".equals(action)) {
+            // Strictly remove any visible overlay before SYSRQ captures the display.
+            clearAll();
+            return;
+        }
         if ("action".equals(phase)) {
-            if (!prefs.remap || !SideKeyConfig.validAction(action)) return;
+            if (!prefs.remap || !SideKeyConfig.validAction(action) || "none".equals(action)) return;
             if ("player".equals(action) || "battery".equals(action)) {
                 boolean battery = "battery".equals(action);
                 if (battery ? !prefs.batteryPill : !prefs.miniPlayer) return;
                 boolean shown = battery ? ensurePlayer().showBattery(kind, prefs) : ensurePlayer().show(kind, prefs);
                 if (!shown) {
-                    showMessage(kind, SideKeyStrings.t("Player unavailable", "Плеер недоступен"), "error", prefs);
+                    showPill(kind, "error", prefs);
                 }
                 return;
             }
@@ -161,7 +169,7 @@ public final class SideKeyOverlayController {
                     actions.toggleTorch(feedback -> {
                         try {
                             if (config.enabled && config.remap) {
-                                showMessage(kind, feedback.message, feedback.icon, config);
+                                showPill(kind, feedback.icon, config);
                             }
                         } catch (Throwable t) {
                             logger.e("sidekey: flashlight feedback failed", t);
@@ -172,20 +180,22 @@ public final class SideKeyOverlayController {
                 result = actions.perform(action, intent.getStringExtra("app"));
             } catch (Exception e) {
                 logger.e("sidekey: action failed", e);
-                result = new SideKeyActions.Feedback(SideKeyStrings.t("Action unavailable", "Действие недоступно"), "error");
+                result = new SideKeyActions.Feedback("", "error");
             }
-            if (!result.message.isEmpty()) {
-                showMessage(kind, result.message, result.icon, prefs);
+            if (!result.icon.isEmpty() && !"none".equals(result.icon)) {
+                showPill(kind, result.icon, prefs);
             }
         } else if ("preview".equals(phase)) {
-            previewEdge(kind, prefs);
+            previewEdge(kind, action, prefs);
         } else if ("learned".equals(phase)) {
-            showMessage(kind, SideKeyStrings.t("Essential Key learned", "Essential Key определена"), "stock", prefs);
+            showPill(kind, "stock", prefs);
         } else if ("error".equals(phase)) {
-            showMessage(kind, SideKeyStrings.t("Action unavailable", "Действие недоступно"), "error", prefs);
+            showPill(kind, "error", prefs);
         } else if ("result".equals(phase)) {
             if ("screenshot".equals(action)) {
-                showMessage(kind, SideKeyStrings.t("Screenshot", "Скриншот"), action, prefs);
+                showPill(kind, "screenshot", prefs);
+            } else if ("stock".equals(action) && prefs.feedback) {
+                showPill(kind, "stock", prefs);
             }
         } else if (prefs.feedback && ("down".equals(phase) || "up".equals(phase))) {
             SideKeyPulseView pulse = ensurePulse();
@@ -194,10 +204,10 @@ public final class SideKeyOverlayController {
         }
     }
 
-    private void previewEdge(int kind, SideKeyConfig prefs) {
+    private void previewEdge(int kind, String actionIcon, SideKeyConfig prefs) {
         SideKeyPulseView pulse = ensurePulse();
         pulse.prefs = prefs;
-        pulse.preview(kind);
+        pulse.preview(kind, actionIcon);
     }
 
     private SideKeyPlayerController ensurePlayer() {
@@ -207,16 +217,16 @@ public final class SideKeyOverlayController {
         return player;
     }
 
-    private void showMessage(int kind, String message, String action, SideKeyConfig prefs) {
+    private void showPill(int kind, String icon, SideKeyConfig prefs) {
         try {
             SideKeyPulseView pulse = ensurePulse();
             pulse.prefs = prefs;
-            pulse.showMessage(kind, message, action);
+            pulse.showAction(kind, icon);
             if (kind == SideKeyConfig.ESSENTIAL && prefs.haptics) {
                 pulse.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             }
         } catch (Throwable t) {
-            logger.e("sidekey: showMessage error", t);
+            logger.e("sidekey: showPill error", t);
         }
     }
 

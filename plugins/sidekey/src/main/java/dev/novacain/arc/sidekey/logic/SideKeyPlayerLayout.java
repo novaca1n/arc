@@ -1,7 +1,7 @@
 package dev.novacain.arc.sidekey.logic;
 
 /**
- * Pure-JVM layout placement for the bounded mini player / action pill across all rotations.
+ * Pure-JVM layout placement for the bounded mini player and battery pill across all rotations.
  */
 public final class SideKeyPlayerLayout {
     private SideKeyPlayerLayout() {}
@@ -20,6 +20,7 @@ public final class SideKeyPlayerLayout {
         }
     }
 
+    /** Places a card anchored to the physical button edge (preserved for edge-docked callers/tests). */
     public static Bounds place(
             boolean right, float along, int rotation, int screenW, int screenH,
             int width, int height, int left, int top, int insetRight, int bottom, int margin
@@ -40,5 +41,24 @@ public final class SideKeyPlayerLayout {
                 width,
                 height
         );
+    }
+
+    /** Places the compact Mini Player or Battery Pill centered horizontally in the upper screen safe area. */
+    public static Bounds placeTop(
+            int screenW, int screenH, int width, int height,
+            int left, int top, int insetRight, int bottom, int horizontalMargin, int topGap
+    ) {
+        int minX = left + horizontalMargin;
+        int minY = top + topGap;
+        int availW = Math.max(1, screenW - insetRight - horizontalMargin - minX);
+        int availH = Math.max(1, screenH - bottom - topGap - minY);
+        int finalW = Math.max(1, Math.min(width, availW));
+        int finalH = Math.max(1, Math.min(height, availH));
+        int centeredX = left + ((screenW - left - insetRight) - finalW) / 2;
+        int maxX = Math.max(minX, screenW - insetRight - horizontalMargin - finalW);
+        int x = Math.max(minX, Math.min(maxX, centeredX));
+        int maxY = Math.max(minY, screenH - bottom - topGap - finalH);
+        int y = Math.max(minY, Math.min(maxY, minY));
+        return new Bounds(x, y, finalW, finalH);
     }
 }

@@ -1,235 +1,189 @@
 package dev.novacain.arc.sidekey.player;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.media.session.MediaController;
-import android.media.session.MediaSession;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
-import java.util.List;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
+import dev.novacain.arc.sidekey.logic.ArcOverlayStyle;
 import dev.novacain.arc.sidekey.logic.SideKeyStrings;
 
 /**
- * Programmatic view hierarchy builder for the SystemUI mini player (zero XML resources).
+ * Programmatic monochrome view hierarchy for the top-centered Mini Player and Battery Pill
+ * (zero XML resources, zero glowing accents, zero pulsing wave bars).
  */
 public final class SideKeyPlayerViewBuilder {
     public interface Actions {
-        void onToggleExpand();
+        void onCardClick();
         void onArtClick();
-        void onClose();
         void onTransport(int delta);
-        void onSourceButtonClick();
         void onSeekStart();
         void onSeekProgress(int progress);
         void onSeekStop(int progress);
         void onError(Throwable t);
     }
 
-    public final SideKeyPlayerDrawables.MorphHost host;
+    public final SideKeyPlayerDrawables.CardSurfaceHost host;
     public final SideKeyPlayerTouchHandler.CardContainer card;
-    public final LinearLayout header;
-    public final LinearLayout labels;
-    public final LinearLayout details;
-    public final LinearLayout transport;
-    public final LinearLayout sourceList;
-    public final ScrollView sourceScroll;
     public final ImageView art;
     public final TextView title;
     public final TextView artist;
     public final TextView elapsed;
     public final TextView total;
-    public final TextView sourceButton;
-    public final TextView batteryInfo;
-    public final SeekBar seek;
-    public final SideKeyPlayerDrawables.WaveView wave;
-    public final SideKeyPlayerDrawables.GlyphButton previous;
-    public final SideKeyPlayerDrawables.GlyphButton play;
-    public final SideKeyPlayerDrawables.GlyphButton next;
-    public final SideKeyPlayerDrawables.GlyphButton close;
-    public final FrameLayout.LayoutParams headerBounds;
+    public final SideKeyPlayerDrawables.ThinProgressBar progressBar;
+    public final SideKeyPlayerDrawables.PillTransportButton previous;
+    public final SideKeyPlayerDrawables.PillTransportButton play;
+    public final SideKeyPlayerDrawables.PillTransportButton next;
+    public final SideKeyPlayerDrawables.ChargingBoltView bolt;
+    public final SideKeyPlayerDrawables.MusicPlaceholderDrawable artPlaceholder;
 
     public SideKeyPlayerViewBuilder(
             Context c,
             float d,
             boolean batteryMode,
-            int accent,
-            int onAccent,
-            int surface,
-            int foreground,
-            int secondary,
             SideKeyPlayerTouchHandler touchHandler,
             BooleanSupplier isPlaying,
-            BooleanSupplier isWaveAnimating,
             Actions actions
     ) {
+        int initialSurface = batteryMode ? ArcOverlayStyle.BATTERY_SURFACE : ArcOverlayStyle.PLAYER_SURFACE;
         card = new SideKeyPlayerTouchHandler.CardContainer(c, touchHandler);
-        host = new SideKeyPlayerDrawables.MorphHost(c, surface, (v, e) -> card.onTouchEvent(e));
-        host.addView(card);
+        host = new SideKeyPlayerDrawables.CardSurfaceHost(c, initialSurface, d, (v, e) -> card.onTouchEvent(e));
+        host.addView(card, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         card.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        card.setOnClickListener(v -> actions.onToggleExpand());
+        card.setOnClickListener(v -> actions.onCardClick());
 
-        header = new LinearLayout(c);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        artPlaceholder = new SideKeyPlayerDrawables.MusicPlaceholderDrawable();
 
-        art = new ImageView(c);
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        art.setBackground(shape(onAccent, 12f, d));
-        art.setClipToOutline(true);
-        art.setContentDescription(SideKeyStrings.t("Open music app", "Открыть музыкальное приложение"));
-        art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        art.setOnClickListener(v -> actions.onArtClick());
-        header.addView(art, new LinearLayout.LayoutParams(dp(40f, d), dp(40f, d)));
+        LinearLayout root = new LinearLayout(c);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int hPad = dp(16f, d);
+        int vPad = dp(14f, d);
+        root.setPadding(hPad, vPad, hPad, vPad);
+        card.addView(root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        labels = new LinearLayout(c);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setGravity(Gravity.CENTER);
-        title = text(c, batteryMode ? 22f : 15f, foreground, true);
-        artist = text(c, 12f, secondary, false);
-        title.setGravity(Gravity.START);
-        artist.setGravity(Gravity.START);
-        labels.addView(title);
-        labels.addView(artist);
-        LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, -2, 1f);
-        labelsLp.leftMargin = dp(11f, d);
-        labelsLp.rightMargin = dp(6f, d);
-        header.addView(labels, labelsLp);
+        if (batteryMode) {
+            art = null;
+            elapsed = null;
+            total = null;
+            previous = null;
+            play = null;
+            next = null;
 
-        wave = new SideKeyPlayerDrawables.WaveView(c, accent, d, isPlaying, isWaveAnimating);
-        header.addView(wave, new LinearLayout.LayoutParams(dp(26f, d), dp(24f, d)));
-        if (batteryMode) wave.setVisibility(View.GONE);
+            LinearLayout topRow = new LinearLayout(c);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        close = new SideKeyPlayerDrawables.GlyphButton(
-                c, 3, d, foreground, onAccent, isPlaying, actions::onClose, () -> actions.onError(null));
-        close.setContentDescription(SideKeyStrings.t("Close player", "Закрыть плеер"));
+            title = text(c, 26f, ArcOverlayStyle.TEXT_PRIMARY, true, true);
+            title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            topRow.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        header.setOnClickListener(v -> actions.onToggleExpand());
-        header.setOnTouchListener((v, e) -> touchHandler.handleGesture(c, e));
+            bolt = new SideKeyPlayerDrawables.ChargingBoltView(c);
+            bolt.setVisibility(View.GONE);
+            topRow.addView(bolt, new LinearLayout.LayoutParams(dp(16f, d), dp(16f, d)));
+            root.addView(topRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        int padding = dp(12f, d);
-        headerBounds = new FrameLayout.LayoutParams(-1, dp(50f, d));
-        headerBounds.setMargins(padding, padding, padding, 0);
-        card.addView(header, headerBounds);
+            progressBar = new SideKeyPlayerDrawables.ThinProgressBar(c, d, false);
+            progressBar.setEnabled(false);
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8f, d));
+            barLp.topMargin = dp(8f, d);
+            root.addView(progressBar, barLp);
 
-        details = new LinearLayout(c);
-        details.setOrientation(LinearLayout.VERTICAL);
+            artist = text(c, 12.5f, ArcOverlayStyle.TEXT_SECONDARY, false, false);
+            artist.setGravity(Gravity.START);
+            LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            statusLp.topMargin = dp(6f, d);
+            root.addView(artist, statusLp);
+        } else {
+            bolt = null;
 
-        seek = new SeekBar(c);
-        seek.setMax(1000);
-        seek.setProgressTintList(ColorStateList.valueOf(accent));
-        seek.setThumbTintList(ColorStateList.valueOf(accent));
-        seek.setContentDescription(SideKeyStrings.t("Track position", "Позиция трека"));
-        details.addView(seek, new LinearLayout.LayoutParams(-1, dp(28f, d)));
+            LinearLayout header = new LinearLayout(c);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setOnTouchListener((v, e) -> touchHandler.handleGesture(c, e));
 
-        LinearLayout times = new LinearLayout(c);
-        elapsed = text(c, 11f, secondary, false);
-        total = text(c, 11f, secondary, false);
-        times.addView(elapsed, new LinearLayout.LayoutParams(0, -2, 1f));
-        times.addView(total);
-        times.setPadding(dp(12f, d), 0, dp(12f, d), 0);
-        details.addView(times);
+            art = new ImageView(c);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.setBackground(roundedBackground(0xFF18181B, 12f, d));
+            art.setClipToOutline(true);
+            art.setImageDrawable(artPlaceholder);
+            art.setContentDescription(SideKeyStrings.t("Open music app", "Открыть музыкальное приложение"));
+            art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            art.setOnClickListener(v -> actions.onArtClick());
+            header.addView(art, new LinearLayout.LayoutParams(dp(44f, d), dp(44f, d)));
 
-        transport = new LinearLayout(c);
-        transport.setGravity(Gravity.CENTER);
-        previous = new SideKeyPlayerDrawables.GlyphButton(
-                c, -1, d, foreground, onAccent, isPlaying, () -> actions.onTransport(-1), () -> actions.onError(null));
-        play = new SideKeyPlayerDrawables.GlyphButton(
-                c, 0, d, foreground, onAccent, isPlaying, () -> actions.onTransport(0), () -> actions.onError(null));
-        next = new SideKeyPlayerDrawables.GlyphButton(
-                c, 1, d, foreground, onAccent, isPlaying, () -> actions.onTransport(1), () -> actions.onError(null));
-        previous.setContentDescription(SideKeyStrings.t("Previous track", "Предыдущий трек"));
-        next.setContentDescription(SideKeyStrings.t("Next track", "Следующий трек"));
-        transport.addView(previous, new LinearLayout.LayoutParams(0, dp(48f, d), 1f));
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, dp(48f, d), 1f);
-        playLp.setMargins(dp(3f, d), 0, dp(3f, d), 0);
-        play.setBackground(shape(accent, 24f, d));
-        transport.addView(play, playLp);
-        transport.addView(next, new LinearLayout.LayoutParams(0, dp(48f, d), 1f));
-        LinearLayout.LayoutParams transportLp = new LinearLayout.LayoutParams(-1, dp(52f, d));
-        transportLp.topMargin = dp(2f, d);
-        details.addView(transport, transportLp);
+            LinearLayout labels = new LinearLayout(c);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.setGravity(Gravity.CENTER_VERTICAL);
+            title = text(c, 15f, ArcOverlayStyle.TEXT_PRIMARY, true, false);
+            artist = text(c, 13f, ArcOverlayStyle.TEXT_SECONDARY, false, false);
+            labels.addView(title);
+            LinearLayout.LayoutParams artistLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            artistLp.topMargin = dp(1f, d);
+            labels.addView(artist, artistLp);
 
-        sourceScroll = new ScrollView(c);
-        sourceList = new LinearLayout(c);
-        sourceList.setOrientation(LinearLayout.VERTICAL);
-        sourceScroll.addView(sourceList);
-        sourceScroll.setVisibility(View.GONE);
-        details.addView(sourceScroll, new LinearLayout.LayoutParams(-1, dp(100f, d)));
+            LinearLayout.LayoutParams labelsLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            labelsLp.leftMargin = dp(12f, d);
+            header.addView(labels, labelsLp);
+            root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44f, d)));
 
-        sourceButton = text(c, 12f, accent, true);
-        sourceButton.setGravity(Gravity.CENTER);
-        sourceButton.setText(SideKeyStrings.t("Media sources", "Источники музыки"));
-        sourceButton.setBackground(shape(onAccent, 18f, d));
-        sourceButton.setOnClickListener(v -> actions.onSourceButtonClick());
-        details.addView(sourceButton, new LinearLayout.LayoutParams(-1, dp(batteryMode ? 40f : 36f, d)));
+            progressBar = new SideKeyPlayerDrawables.ThinProgressBar(c, d, true);
+            progressBar.setContentDescription(SideKeyStrings.t("Track position", "Позиция трека"));
+            progressBar.setScrubListener(new SideKeyPlayerDrawables.ThinProgressBar.ScrubListener() {
+                @Override public void onScrubStart() { actions.onSeekStart(); }
+                @Override public void onScrubProgress(int progress) { actions.onSeekProgress(progress); }
+                @Override public void onScrubStop(int progress) { actions.onSeekStop(progress); }
+            });
+            LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(18f, d));
+            seekLp.topMargin = dp(8f, d);
+            root.addView(progressBar, seekLp);
 
-        batteryInfo = text(c, 13f, secondary, false);
-        batteryInfo.setSingleLine(false);
-        batteryInfo.setGravity(Gravity.CENTER);
-        batteryInfo.setVisibility(View.GONE);
-        details.addView(batteryInfo, new LinearLayout.LayoutParams(-1, dp(56f, d)));
+            LinearLayout times = new LinearLayout(c);
+            times.setOrientation(LinearLayout.HORIZONTAL);
+            elapsed = text(c, 11f, ArcOverlayStyle.TEXT_SECONDARY, false, true);
+            total = text(c, 11f, ArcOverlayStyle.TEXT_SECONDARY, false, true);
+            elapsed.setGravity(Gravity.START);
+            total.setGravity(Gravity.END);
+            times.addView(elapsed, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            times.addView(total, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams timesLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            timesLp.topMargin = dp(1f, d);
+            root.addView(times, timesLp);
 
-        FrameLayout.LayoutParams detailBounds = new FrameLayout.LayoutParams(-1, -2);
-        detailBounds.setMargins(padding, padding + headerBounds.height, padding, 0);
-        card.addView(details, detailBounds);
-        card.addView(close, new FrameLayout.LayoutParams(dp(40f, d), dp(40f, d), Gravity.TOP | Gravity.RIGHT));
+            LinearLayout transport = new LinearLayout(c);
+            transport.setOrientation(LinearLayout.HORIZONTAL);
+            transport.setGravity(Gravity.CENTER_VERTICAL);
 
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onStartTrackingTouch(SeekBar bar) { actions.onSeekStart(); }
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
-                if (user) actions.onSeekProgress(value);
-            }
-            @Override public void onStopTrackingTouch(SeekBar bar) { actions.onSeekStop(bar.getProgress()); }
-        });
-    }
+            previous = new SideKeyPlayerDrawables.PillTransportButton(
+                    c, -1, d, isPlaying, () -> actions.onTransport(-1), () -> actions.onError(null));
+            play = new SideKeyPlayerDrawables.PillTransportButton(
+                    c, 0, d, isPlaying, () -> actions.onTransport(0), () -> actions.onError(null));
+            next = new SideKeyPlayerDrawables.PillTransportButton(
+                    c, 1, d, isPlaying, () -> actions.onTransport(1), () -> actions.onError(null));
+            previous.setContentDescription(SideKeyStrings.t("Previous track", "Предыдущий трек"));
+            next.setContentDescription(SideKeyStrings.t("Next track", "Следующий трек"));
 
-    public void populateSources(
-            Context ctx,
-            List<MediaController> available,
-            MediaSession.Token activeToken,
-            float d,
-            int foreground,
-            int secondary,
-            int surface,
-            int onAccent,
-            Consumer<MediaSession.Token> onSelect
-    ) {
-        sourceList.removeAllViews();
-        if (available != null) {
-            for (MediaController item : available) {
-                String name = item.getPackageName();
-                try {
-                    name = ctx.getPackageManager().getApplicationLabel(
-                            ctx.getPackageManager().getApplicationInfo(name, 0)).toString();
-                } catch (Exception ignored) {
-                }
-                TextView row = text(card.getContext(), 14f, foreground, true);
-                row.setText(name);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(12f, d), 0, dp(12f, d), 0);
-                boolean sel = item.getSessionToken().equals(activeToken);
-                row.setBackground(shape(sel ? onAccent : surface, 16f, d));
-                row.setOnClickListener(v -> onSelect.accept(item.getSessionToken()));
-                sourceList.addView(row, new LinearLayout.LayoutParams(-1, dp(48f, d)));
-            }
-        }
-        if (sourceList.getChildCount() == 0) {
-            TextView empty = text(card.getContext(), 14f, secondary, false);
-            empty.setText(SideKeyStrings.t("No active sessions", "Нет активных сессий"));
-            sourceList.addView(empty);
+            int btnH = dp(44f, d);
+            int gap = dp(8f, d);
+            LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(0, btnH, 1f);
+            LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(0, btnH, 1f);
+            playLp.leftMargin = gap;
+            playLp.rightMargin = gap;
+            LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(0, btnH, 1f);
+            transport.addView(previous, prevLp);
+            transport.addView(play, playLp);
+            transport.addView(next, nextLp);
+
+            LinearLayout.LayoutParams transportLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, btnH);
+            transportLp.topMargin = dp(10f, d);
+            root.addView(transport, transportLp);
         }
     }
 
@@ -237,20 +191,24 @@ public final class SideKeyPlayerViewBuilder {
         return Math.round(value * d);
     }
 
-    public static GradientDrawable shape(int color, float radiusDp, float d) {
+    private static GradientDrawable roundedBackground(int color, float radiusDp, float d) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(dp(radiusDp, d));
         return bg;
     }
 
-    public static TextView text(Context c, float sp, int color, boolean bold) {
+    private static TextView text(Context c, float sp, int color, boolean bold, boolean tabular) {
         TextView t = new TextView(c);
         t.setTextColor(color);
         t.setTextSize(sp);
         t.setTypeface(Typeface.create(Typeface.DEFAULT, bold ? 600 : 400, false));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setIncludeFontPadding(false);
+        if (tabular) {
+            t.setFontFeatureSettings("tnum");
+        }
         return t;
     }
 }
