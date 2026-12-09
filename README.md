@@ -9,6 +9,39 @@
 
 **arc** is a modular system customization host and `.arc` plugin store for the **CMF Phone 2 Pro** (`galaga` / A001) on **Nothing OS 4.1 / Android 16**.
 
+## Installation
+
+**[Download the latest release APK](https://github.com/novaca1n/arc/releases/latest)**
+
+1. Install the release APK with a working Xposed injector (see Requirements).
+2. With Vector, open arc, tap **Patch**, and grant root when prompted. With LSPosed, enable the arc module and select the scopes below.
+3. Open **Plugins → Catalog**, refresh, and install a plugin. Restart the affected processes when prompted. Changes to `android` (system_server) require a reboot.
+
+## Requirements
+
+- Root via Magisk, KernelSU, or APatch. Most plugins work with temporary root. The optional `arc-window-blur` module, installed from **Window Blur**, needs a root manager to load it at boot, such as Magisk or KernelSU.
+- Vector 2.2 or LSPosed. **Patch** uses the Vector CLI for automatic setup. In standard LSPosed, manually select System UI (`com.android.systemui`), Nothing Launcher (`com.nothing.launcher`), System Framework (`android`), and Settings (`com.android.settings`).
+
+## Compatibility
+
+Tested versions on CMF Phone 2 Pro (`galaga` / A001).
+
+| Nothing OS build | `com.nothing.launcher` versionCode |
+| --- | --- |
+| `B4.1-260812-1729` | `40020116` |
+| `Galaga-B4.1-260615-1653-IND` (`B4.1-260615-1653`) | `40020216` |
+
+## Recovery
+
+Guard puts a repeatedly crashing host into safe mode. After three recorded crashes, the next start skips arc hooks if the last crash was within ten minutes and during the same boot. If SystemUI or the launcher still fails to start, disable `com.novacain.arc` in the Vector or LSPosed manager and reboot.
+
+If the manager is inaccessible, USB debugging is already authorized, and the ADB shell has access to `su`, Vector users can disable arc from a computer. Reboot after the first command succeeds.
+
+```sh
+adb shell "su -c '/data/adb/modules/zygisk_vector/cli modules disable com.novacain.arc'"
+adb reboot
+```
+
 ## Architecture
 
 ```text
@@ -22,13 +55,6 @@ arc Host App (Compose UI)
 ```
 
 `arc-sdk` defines the plugin API and hook bridge. `arc-runtime` verifies packages and loads them with separate class loaders in declared processes. `arc-core` owns package storage, preferences, Binder IPC, and patch scope. Guard limits repeated host startup failures. Plugins run inside the target process with its privileges.
-
-## Requirements and installation
-
-1. Set up root with Magisk, KernelSU, or APatch and a working Vector 2.2 installation with the Xposed API. **Patch** manages scope through the Vector CLI. A different Xposed injector such as LSPosed requires manual scope management and has not been validated here.
-2. Install `app/build/outputs/apk/debug/app-debug.apk`, open arc, and tap **Patch**. Grant root when prompted and confirm the module is enabled in Vector.
-3. Open **Plugins → Catalog**, refresh, and install a plugin. Restart the affected hosts when prompted. A scope that includes `android` (system_server) has a separate restart plan that requires a reboot.
-4. Open **Window Blur** to install the bundled `arc-window-blur` root module for system window blur. The app reports when activation needs a reboot.
 
 ## Official plugins
 
@@ -53,7 +79,11 @@ arc Host App (Compose UI)
 
 ### Trust
 
-The catalog's verified badge requires the canonical URL and the pinned public key. arc checks the package hash and Ed25519 signature. Third-party sources supply a key in the index or manifest. For signed local imports, a third-party key belongs in the manifest. Trust on first use (TOFU) pins the first accepted key to the plugin ID and rejects updates signed by a different key. [Official catalog](https://github.com/novaca1n/arc-repo) · [Index](https://novaca1n.github.io/arc-repo/repo.json)
+The official catalog of signed plugins gets a verified badge when its URL and public key match arc's pins. arc checks the hash and Ed25519 signature of each downloaded `.arc` package. Third-party sources supply a key in the index or manifest. For signed local imports, a third-party key belongs in the manifest. Trust on first use (TOFU) pins the first accepted key to the plugin ID and rejects updates signed by a different key. [Official catalog](https://github.com/novaca1n/arc-repo) · [Index](https://novaca1n.github.io/arc-repo/repo.json)
+
+## Plugin development
+
+[Plugin developer guide](docs/PLUGIN_GUIDE.md) · [.arc format specification](docs/ARC_SPEC.md)
 
 ## Build from source
 
@@ -69,4 +99,4 @@ ARC_SIGNING_KEY=~/.config/arc-keys/release.pem \
 
 `build-plugins.sh` builds plugins separately from the APK. `publish-repo.sh` checks the release key against the official pin and writes the generated site to `dist/repo/`. Passing `--push /path/to/arc-repo` synchronizes an existing local clone. Use your own key and `build-repo.py` to publish an independent catalog.
 
-[Plugin developer guide](docs/PLUGIN_GUIDE.md) · [.arc format specification](docs/ARC_SPEC.md) · [GPLv3 license](LICENSE) · [Verified icon license](docs/LICENSE-MATERIAL-SYMBOLS)
+[GPLv3 license](LICENSE) · [Verified icon license](docs/LICENSE-MATERIAL-SYMBOLS)
