@@ -6,8 +6,8 @@ import android.os.Build
 data class DeviceProfile(
     val device: String,
     val model: String,
-    val osBuildPrefix: String,
-    val testedPackages: Map<String, Long>,
+    val osBuildPrefixes: Set<String>,
+    val testedPackages: Map<String, Set<Long>>,
 )
 
 data class CompatibilityReport(
@@ -21,12 +21,12 @@ object DeviceProfiles {
     val GALAGA = DeviceProfile(
         device = "galaga",
         model = "A001",
-        osBuildPrefix = "B4.1-260812",
+        osBuildPrefixes = setOf("B4.1-260812", "B4.1-260615-1653"),
         testedPackages = mapOf(
-            "com.android.systemui" to 160000L,
-            "com.nothing.launcher" to 40020116L,
-            "com.android.settings" to 160000L,
-            "com.nothing.wallpaper" to 1082400L,
+            "com.android.systemui" to setOf(160000L),
+            "com.nothing.launcher" to setOf(40020116L, 40020216L),
+            "com.android.settings" to setOf(160000L),
+            "com.nothing.wallpaper" to setOf(1082400L),
         ),
     )
 
@@ -101,13 +101,14 @@ object DeviceProfiles {
         val profile = findProfile(device)
             ?: return CompatibilityReport(knownDevice = false, mismatchedItems = listOf("untested_device:$device"))
         val changed = mutableListOf<String>()
-        if (!displayBuild.startsWith(profile.osBuildPrefix)) {
+        val build = displayBuild.trim().removePrefix("Galaga-")
+        if (profile.osBuildPrefixes.none { build == it || build.startsWith("$it-") }) {
             changed += "Nothing OS $displayBuild"
         }
-        for ((pkg, expectedCode) in profile.testedPackages) {
+        for ((pkg, expectedCodes) in profile.testedPackages) {
             val actual = installedVersions[pkg]
-            if (actual != expectedCode) {
-                changed += "$pkg ($actual != $expectedCode)"
+            if (actual !in expectedCodes) {
+                changed += "$pkg ($actual != ${expectedCodes.joinToString(" or ")})"
             }
         }
         return CompatibilityReport(knownDevice = true, mismatchedItems = changed)

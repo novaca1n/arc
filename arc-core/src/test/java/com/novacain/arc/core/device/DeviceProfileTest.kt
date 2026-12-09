@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceProfileTest {
+    private val testedVersions = mapOf(
+        "com.android.systemui" to 160000L,
+        "com.nothing.launcher" to 40020116L,
+        "com.android.settings" to 160000L,
+        "com.nothing.wallpaper" to 1082400L,
+    )
+
     @Test
     fun formatDeviceLineIncludesNothingOsBuildAndAndroidFallback() {
         assertEquals(
@@ -40,24 +47,37 @@ class DeviceProfileTest {
     }
 
     @Test
-    fun galagaMatchesTestedNothingOs41AndFlagsDrift() {
-        val matchingVersions = mapOf(
-            "com.android.systemui" to 160000L,
-            "com.nothing.launcher" to 40020116L,
-            "com.android.settings" to 160000L,
-            "com.nothing.wallpaper" to 1082400L,
+    fun galagaAcceptsBothTestedBuildsAndLauncherVersions() {
+        val builds = listOf(
+            "B4.1-260812-1729",
+            "B4.1-260615-1653",
+            "Galaga-B4.1-260615-1653-IND",
         )
-        val ok = DeviceProfiles.evaluate("Galaga", "B4.1-260812-1729", matchingVersions)
-        assertTrue(ok.isCompatible)
+        for (build in builds) {
+            for (launcher in listOf(40020116L, 40020216L)) {
+                val versions = testedVersions + ("com.nothing.launcher" to launcher)
+                val report = DeviceProfiles.evaluate("Galaga", build, versions)
+                assertTrue("$build / $launcher: ${report.mismatchedItems}", report.isCompatible)
+            }
+        }
+    }
 
+    @Test
+    fun galagaFlagsUntestedBuildsAndPackageVersions() {
         val drifted = DeviceProfiles.evaluate(
             "galaga",
-            "B4.2-270101-0000",
-            matchingVersions + ("com.nothing.launcher" to 40030000L),
+            "Galaga-B4.1-260615-1654-IND",
+            testedVersions + ("com.nothing.launcher" to 40030000L),
         )
         assertFalse(drifted.isCompatible)
         assertTrue(drifted.knownDevice)
-        assertTrue(drifted.mismatchedItems.size == 2)
+        assertEquals(
+            listOf(
+                "Nothing OS Galaga-B4.1-260615-1654-IND",
+                "com.nothing.launcher (40030000 != 40020116 or 40020216)",
+            ),
+            drifted.mismatchedItems,
+        )
 
         val unknown = DeviceProfiles.evaluate("tetris", "B3.0", emptyMap())
         assertFalse(unknown.knownDevice)
