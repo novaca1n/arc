@@ -37,6 +37,7 @@ public final class SideKeyPlayerTouchHandler {
     private float dy;
     private boolean pulled;
     private boolean held;
+    private int anchorEdge;
 
     private final Runnable holdRunnable = new Runnable() {
         @Override
@@ -55,6 +56,20 @@ public final class SideKeyPlayerTouchHandler {
 
     public void cancelHold() {
         main.removeCallbacks(holdRunnable);
+    }
+
+    public void setAnchorEdge(int edge) {
+        this.anchorEdge = edge;
+    }
+
+    private boolean isSwipeTowardEdge() {
+        return switch (anchorEdge) {
+            case 0 -> dx > 54f * density && Math.abs(dx) > Math.abs(dy) * 1.15f;
+            case 2 -> dx < -54f * density && Math.abs(dx) > Math.abs(dy) * 1.15f;
+            case 1 -> dy > 48f * density && Math.abs(dy) > Math.abs(dx) * 1.15f;
+            case 3 -> dy < -48f * density && Math.abs(dy) > Math.abs(dx) * 1.15f;
+            default -> false;
+        };
     }
 
     public boolean handleGesture(Context ctx, MotionEvent e) {
@@ -92,10 +107,10 @@ public final class SideKeyPlayerTouchHandler {
                     if (e.getActionMasked() == MotionEvent.ACTION_UP && !held) {
                         if (!pulled) {
                             host.onTapCard();
+                        } else if (isSwipeTowardEdge() || dy < -54f * density) {
+                            host.onDismissRequested();
                         } else if (Math.abs(dx) > 70f * density && Math.abs(dx) > Math.abs(dy) * 1.3f) {
                             host.onSwipeTrack(dx < 0 ? 1 : -1);
-                        } else if (dy < -54f * density) {
-                            host.onDismissRequested();
                         } else if (dy > 36f * density) {
                             host.onExpandRequested(true);
                         }

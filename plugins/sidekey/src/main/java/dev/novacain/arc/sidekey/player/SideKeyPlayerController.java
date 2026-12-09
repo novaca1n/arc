@@ -47,10 +47,11 @@ import dev.novacain.arc.sidekey.prefs.SideKeyConfig;
  * damped spring enter/exit motion with swipe, outside-tap, and auto-hide dismissal.
  */
 public final class SideKeyPlayerController {
-    private static final float PLAYER_WIDTH_DP = 332f;
-    private static final float PLAYER_HEIGHT_DP = 170f;
-    private static final float BATTERY_WIDTH_DP = 248f;
-    private static final float BATTERY_HEIGHT_DP = 102f;
+    private static final float PLAYER_WIDTH_DP = 280f;
+    private static final float PLAYER_HEIGHT_DP = 168f;
+    private static final float BATTERY_WIDTH_DP = 212f;
+    private static final float BATTERY_HEIGHT_DP = 98f;
+    private static final float EDGE_GAP_DP = 9f;
 
     private final Context context;
     private final Handler main;
@@ -410,21 +411,30 @@ public final class SideKeyPlayerController {
         WindowMetrics metrics = windows.getCurrentWindowMetrics();
         Insets safe = metrics.getWindowInsets().getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        int screenW = metrics.getBounds().width();
+        int screenH = metrics.getBounds().height();
+        int rotation = display == null ? 0 : display.getRotation();
         int cardW = dp(batteryMode ? BATTERY_WIDTH_DP : PLAYER_WIDTH_DP);
         int cardH = dp(batteryMode ? BATTERY_HEIGHT_DP : PLAYER_HEIGHT_DP);
-        SideKeyPlayerLayout.Bounds b = SideKeyPlayerLayout.placeTop(
-                metrics.getBounds().width(), metrics.getBounds().height(),
-                cardW, cardH,
-                safe.left, safe.top, safe.right, safe.bottom,
-                dp(14f), dp(10f)
+
+        SideKeyPlayerLayout.Bounds b = SideKeyPlayerLayout.place(
+                prefs.right[kind], prefs.y[kind], rotation,
+                screenW, screenH, cardW, cardH,
+                safe.left, safe.top, safe.right, safe.bottom, dp(EDGE_GAP_DP)
         );
+        ButtonMorph.Anchor anchor = ButtonMorph.anchor(prefs.right[kind], prefs.y[kind], rotation, screenW, screenH);
+        if (touchHandler != null) touchHandler.setAnchorEdge(anchor.edge);
+        float[] pivot = SideKeyPlayerLayout.sidePivot(anchor, b, dp(20f));
+
         float p = appearance;
         float clampedAlpha = ButtonMorph.unit(p);
-        float slideY = dp(-24f) * (1f - p);
-        float scale = 0.94f + 0.06f * clampedAlpha;
+        float scale = 0.82f + 0.18f * clampedAlpha;
+        float edgeSlide = dp(18f) * (1f - p);
+        float slideX = anchor.edge == 0 ? edgeSlide : anchor.edge == 2 ? -edgeSlide : 0f;
+        float slideY = anchor.edge == 1 ? edgeSlide : anchor.edge == 3 ? -edgeSlide : 0f;
 
-        int wx = Math.max(0, Math.min(metrics.getBounds().width() - b.width, b.x + Math.round(offsetX.value)));
-        int wy = Math.max(0, Math.min(metrics.getBounds().height() - b.height, b.y + Math.round(offsetY.value + slideY)));
+        int wx = Math.max(0, Math.min(screenW - b.width, b.x + Math.round(offsetX.value + slideX)));
+        int wy = Math.max(0, Math.min(screenH - b.height, b.y + Math.round(offsetY.value + slideY)));
         int flags = (closing || clampedAlpha < 0.65f)
                 ? params.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                 : params.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -440,9 +450,10 @@ public final class SideKeyPlayerController {
         }
 
         ui.host.setAlpha(clampedAlpha);
+        ui.host.setTranslationX(0f);
         ui.host.setTranslationY(0f);
-        ui.host.setPivotX(b.width * 0.5f);
-        ui.host.setPivotY(0f);
+        ui.host.setPivotX(pivot[0]);
+        ui.host.setPivotY(pivot[1]);
         ui.host.setScaleX(scale);
         ui.host.setScaleY(scale);
     }

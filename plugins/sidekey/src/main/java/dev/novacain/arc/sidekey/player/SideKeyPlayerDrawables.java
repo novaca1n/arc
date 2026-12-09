@@ -41,13 +41,13 @@ public final class SideKeyPlayerDrawables {
             super(c);
             this.surfaceColor = initialSurfaceColor;
             this.density = density;
-            this.radiusPx = 28f * density;
+            this.radiusPx = 26f * density;
             this.outsideHandler = outsideHandler;
             fillPaint.setStyle(Paint.Style.FILL);
             fillPaint.setColor(initialSurfaceColor);
             borderPaint.setStyle(Paint.Style.STROKE);
             borderPaint.setStrokeWidth(Math.max(1f, density));
-            borderPaint.setColor(ArcOverlayStyle.CARD_BORDER);
+            borderPaint.setColor(ArcOverlayStyle.PILL_BORDER);
             setWillNotDraw(false);
             setClipChildren(false);
         }

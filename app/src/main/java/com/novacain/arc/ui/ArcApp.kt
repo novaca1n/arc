@@ -2,8 +2,6 @@ package com.novacain.arc.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -109,15 +107,8 @@ fun ArcApp(
             modulesVm.clearStatusMessage()
         }
 
-        val isSideKeySettings = (currentRoute as? ArcRoute.PluginSettings)?.pluginId == "dev.novacain.arc.sidekey"
-        val pureBg = if (isSystemInDarkTheme()) Color(0xFF000000) else Color(0xFFF5F5F7)
-
         Box(modifier = Modifier.fillMaxSize()) {
-            if (isSideKeySettings) {
-                Box(modifier = Modifier.fillMaxSize().background(pureBg))
-            } else {
-                ArcAtmosphericBackdrop(modifier = Modifier.fillMaxSize())
-            }
+            ArcAtmosphericBackdrop(modifier = Modifier.fillMaxSize())
             Scaffold(
                 containerColor = Color.Transparent,
                 snackbarHost = { SnackbarHost(snackbarHostState) },

@@ -61,4 +61,24 @@ public final class SideKeyPlayerLayout {
         int y = Math.max(minY, Math.min(maxY, minY));
         return new Bounds(x, y, finalW, finalH);
     }
+
+    /**
+     * Computes local {@code (pivotX, pivotY)} on the side-anchored card so spring reveal/retract
+     * originates directly from the physical button's edge and calibrated Y/X position.
+     */
+    public static float[] sidePivot(ButtonMorph.Anchor anchor, Bounds bounds, float edgeInset) {
+        float padX = Math.min(edgeInset, bounds.width * 0.45f);
+        float padY = Math.min(edgeInset, bounds.height * 0.45f);
+        float pivotX = switch (anchor.edge) {
+            case 0 -> bounds.width;
+            case 2 -> 0f;
+            default -> Math.max(padX, Math.min(bounds.width - padX, anchor.x - bounds.x));
+        };
+        float pivotY = switch (anchor.edge) {
+            case 1 -> bounds.height;
+            case 3 -> 0f;
+            default -> Math.max(padY, Math.min(bounds.height - padY, anchor.y - bounds.y));
+        };
+        return new float[] {pivotX, pivotY};
+    }
 }

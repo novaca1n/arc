@@ -2,6 +2,7 @@ package dev.novacain.arc.sidekey;
 
 import org.junit.Test;
 
+import dev.novacain.arc.sidekey.logic.ButtonMorph;
 import dev.novacain.arc.sidekey.logic.SideKeyPlayerLayout;
 
 import static org.junit.Assert.*;
@@ -32,5 +33,19 @@ public class SideKeyPlayerLayoutTest {
         SideKeyPlayerLayout.Bounds b = SideKeyPlayerLayout.place(false, Float.NaN, 0, 200, 240, 344, 242, 0, 20, 0, 20, 8);
         assertEquals(184, b.width); assertEquals(184, b.height);
         assertEquals(8, b.x); assertEquals(28, b.y);
+    }
+
+    @Test public void sidePivotAnchorsToPressedEdgeAndClampsButtonY() {
+        ButtonMorph.Anchor rightAnchor = ButtonMorph.anchor(true, 0.56f, 0, 1080, 2400);
+        SideKeyPlayerLayout.Bounds rb = SideKeyPlayerLayout.place(true, 0.56f, 0, 1080, 2400, 735, 441, 0, 120, 0, 60, 24);
+        float[] rp = SideKeyPlayerLayout.sidePivot(rightAnchor, rb, 52f);
+        assertEquals(rb.width, rp[0], 0.01f);
+        assertEquals(rb.height / 2f, rp[1], 1.5f);
+
+        ButtonMorph.Anchor leftTopAnchor = ButtonMorph.anchor(false, 0.04f, 0, 1080, 2400);
+        SideKeyPlayerLayout.Bounds lb = SideKeyPlayerLayout.place(false, 0.04f, 0, 1080, 2400, 735, 441, 0, 120, 0, 60, 24);
+        float[] lp = SideKeyPlayerLayout.sidePivot(leftTopAnchor, lb, 52f);
+        assertEquals(0f, lp[0], 0.01f);
+        assertEquals(52f, lp[1], 0.01f);
     }
 }

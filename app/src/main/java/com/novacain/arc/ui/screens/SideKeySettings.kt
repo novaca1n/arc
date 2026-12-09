@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,9 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.novacain.arc.core.ipc.ArcUris
 import com.novacain.arc.core.ipc.InstalledPluginRecord
 import com.novacain.arc.sdk.UiSchemaItem
@@ -41,7 +41,7 @@ internal fun SideKeySettings(
     onEditPrefs: ((JSONObject) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
-    val palette = rememberSideKeyPalette()
+    val colors = MaterialTheme.colorScheme
     val readPrefs by rememberUpdatedState(onReadPrefs)
     DisposableEffect(context, installed.pluginId) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -102,22 +102,20 @@ internal fun SideKeySettings(
         return prefs.optString(slot.key, old ?: slot.defaultValue)
     }
 
-    // 1. Master toggles grouped card
-    SideKeyCard(palette = palette) {
+    SideKeyCard {
         masterSwitches.forEachIndexed { idx, toggle ->
-            if (idx > 0) SideKeyDivider(palette)
+            if (idx > 0) SideKeyDivider()
             val checked = prefs.optBoolean(
                 toggle.key,
                 legacy?.optBoolean(toggle.key, toggle.defaultValue) ?: toggle.defaultValue,
             )
-            SideKeySwitchRow(toggle.title, checked, palette) { next ->
+            SideKeySwitchRow(toggle.title, checked) { next ->
                 onEditPrefs { it.put(toggle.key, next) }
             }
         }
     }
 
-    // Compact Essential Key card
-    SideKeyCard(palette = palette) {
+    SideKeyCard {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,13 +126,13 @@ internal fun SideKeySettings(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Essential Key",
-                    color = palette.textPrimary,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
                     text = status,
-                    color = palette.textSecondary,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
             val learnLabel = when {
@@ -142,49 +140,42 @@ internal fun SideKeySettings(
                 learned -> "Learn again"
                 else -> "Learn"
             }
+            val startLearning = {
+                val requestTime = SystemClock.elapsedRealtime()
+                now = requestTime
+                onEditPrefs {
+                    it.put("learn_boot", boot)
+                    it.put("learn_until", requestTime + 12_000L)
+                }
+            }
             if (learned && !listening) {
-                SideKeySecondaryPillButton(
-                    text = learnLabel,
-                    palette = palette,
+                OutlinedButton(
                     enabled = enabled && policyReady,
-                    onClick = {
-                        val requestTime = SystemClock.elapsedRealtime()
-                        now = requestTime
-                        onEditPrefs {
-                            it.put("learn_boot", boot)
-                            it.put("learn_until", requestTime + 12_000L)
-                        }
-                    },
-                )
+                    onClick = startLearning,
+                ) {
+                    Text(learnLabel)
+                }
             } else {
-                SideKeyPrimaryPillButton(
-                    text = learnLabel,
-                    palette = palette,
+                Button(
                     enabled = enabled && policyReady && !listening,
-                    onClick = {
-                        val requestTime = SystemClock.elapsedRealtime()
-                        now = requestTime
-                        onEditPrefs {
-                            it.put("learn_boot", boot)
-                            it.put("learn_until", requestTime + 12_000L)
-                        }
-                    },
-                )
+                    onClick = startLearning,
+                ) {
+                    Text(learnLabel)
+                }
             }
         }
     }
 
-    // 2. Press actions & Extra gestures (grouped dark cards with hairline dividers)
     val pressActions = actions.filter { it.key in setOf("action_single", "action_double", "action_hold") }
     val extraGestures = actions.filter { it.key in setOf("action_triple", "action_tap_hold") }
 
     if (pressActions.isNotEmpty()) {
         Column {
-            SideKeyHeading("Press actions", palette)
-            SideKeyCard(palette = palette) {
+            SideKeyHeading("Press actions")
+            SideKeyCard {
                 pressActions.forEachIndexed { idx, slot ->
-                    if (idx > 0) SideKeyDivider(palette)
-                    SideKeyActionRow(slot.title, sideKeyAction(selectedFor(slot)), palette) {
+                    if (idx > 0) SideKeyDivider()
+                    SideKeyActionRow(slot.title, sideKeyAction(selectedFor(slot))) {
                         activeSlot = slot
                     }
                 }
@@ -194,11 +185,11 @@ internal fun SideKeySettings(
 
     if (extraGestures.isNotEmpty()) {
         Column {
-            SideKeyHeading("Extra gestures", palette)
-            SideKeyCard(palette = palette) {
+            SideKeyHeading("Extra gestures")
+            SideKeyCard {
                 extraGestures.forEachIndexed { idx, slot ->
-                    if (idx > 0) SideKeyDivider(palette)
-                    SideKeyActionRow(slot.title, sideKeyAction(selectedFor(slot)), palette) {
+                    if (idx > 0) SideKeyDivider()
+                    SideKeyActionRow(slot.title, sideKeyAction(selectedFor(slot))) {
                         activeSlot = slot
                     }
                 }
@@ -206,22 +197,18 @@ internal fun SideKeySettings(
         }
     }
 
-    // 3 & 4. Positions calibration & Feedback & Overlays
     SideKeyCalibration(
         prefs = prefs,
         legacy = legacy,
         installed = installed.enabled,
-        palette = palette,
         onEdit = onEditPrefs,
     )
 
-    // Action picker bottom sheet
     activeSlot?.let { slot ->
         SideKeyActionPicker(
             title = slot.title,
             options = slot.options.map { sideKeyAction(it.value) },
             selected = selectedFor(slot),
-            palette = palette,
             onSelect = { key ->
                 onEditPrefs { it.put(slot.key, key) }
                 activeSlot = null

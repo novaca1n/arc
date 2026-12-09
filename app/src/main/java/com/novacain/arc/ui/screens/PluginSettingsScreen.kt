@@ -70,10 +70,6 @@ internal fun PluginSettingsScreen(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val isSideKey = pluginId == SIDEKEY_PLUGIN_ID
-    val sideKeyPalette = rememberSideKeyPalette()
-    val headerPrimary = if (isSideKey) sideKeyPalette.textPrimary else colors.onSurface
-    val headerSecondary = if (isSideKey) sideKeyPalette.textSecondary else colors.onSurfaceVariant
     val scope = rememberCoroutineScope()
     val record = remember(pluginId) { pluginStore.getInstalled(pluginId) }
     var rawJson by remember(pluginId) { mutableStateOf(pluginStore.getPrefsJson(pluginId)) }
@@ -158,7 +154,7 @@ internal fun PluginSettingsScreen(
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_back),
                     contentDescription = "Back",
-                    tint = headerPrimary,
+                    tint = colors.onSurface,
                     modifier = Modifier.size(22.dp),
                 )
             }
@@ -166,14 +162,14 @@ internal fun PluginSettingsScreen(
                 Text(
                     text = record?.arcPackage?.manifest?.name ?: pluginId,
                     style = MaterialTheme.typography.headlineSmall,
-                    color = headerPrimary,
+                    color = colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (isSideKey) "Essential Key & side buttons" else pluginId,
+                    text = if (pluginId == SIDEKEY_PLUGIN_ID) "Essential Key & side buttons" else pluginId,
                     style = MaterialTheme.typography.bodySmall,
-                    color = headerSecondary,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
