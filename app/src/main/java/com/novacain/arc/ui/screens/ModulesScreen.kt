@@ -78,17 +78,12 @@ fun InstalledPluginsTab(
                         TrustLevel.TOFU -> "TOFU"
                         TrustLevel.UNVERIFIED_DEV -> "Dev"
                     }
-                    val subtitle = buildString {
-                        append("v${item.version} · $trustTag · ${item.targets.joinToString { it.substringAfterLast('.') }}")
-                        if (item.guardTripped) {
-                            append("\nGuard tripped${item.guardSummary?.let { ": $it" } ?: ""}")
-                        }
-                    }
+                    val scope = item.targets.joinToString { it.substringAfterLast('.') }.ifBlank { "App only" }
                     ArcSegmentedRow(
                         title = item.name,
-                        description = item.description.takeIf { it.isNotBlank() },
-                        subtitle = subtitle,
-                        subtitleMaxLines = if (item.guardTripped) 3 else 1,
+                        titleMaxLines = 1,
+                        subtitle = "v${item.version} · $trustTag · $scope",
+                        subtitleMaxLines = 1,
                         index = index,
                         count = state.modules.size,
                         enabled = !state.busy,

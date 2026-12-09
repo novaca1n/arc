@@ -224,16 +224,19 @@ fun CatalogPluginsTab(
                         item.entry.allowSystemServer -> "system_server"
                         else -> null
                     }
+                    val official = state.sources.any { it.id == item.repoId && it.isOfficialVerified }
+                    val attribution = if (official) "Official" else item.entry.author
+                    val scope = item.entry.targets.joinToString { it.substringAfterLast('.') }.ifBlank { "App only" }
                     ArcSegmentedRow(
                         title = item.entry.name,
-                        description = item.entry.description,
-                        subtitle = "v${item.entry.version} · ${item.entry.author}",
+                        titleMaxLines = 1,
+                        subtitle = "v${item.entry.version} · $attribution · $scope",
                         subtitleMaxLines = 1,
                         index = index,
                         count = state.filteredItems.size,
                         enabled = state.installingPluginId == null,
                         badgeText = badge,
-                        isOfficialVerified = state.sources.any { it.id == item.repoId && it.isOfficialVerified },
+                        isOfficialVerified = official,
                         badgeIsWarning = item.entry.allowSystemServer && item.installedVersionCode == null,
                         trailing = {
                             if (state.installingPluginId == item.entry.id) {
