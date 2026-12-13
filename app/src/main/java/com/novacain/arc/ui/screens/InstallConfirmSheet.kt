@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.novacain.arc.R
 import com.novacain.arc.runtime.pkg.TrustLevel
+import com.novacain.arc.ui.components.ReleaseNotesText
 import com.novacain.arc.ui.components.TrustBadge
 import com.novacain.arc.ui.components.VerifiedRepositoryIcon
 import com.novacain.arc.core.store.OfficialRepository
@@ -134,6 +135,26 @@ fun InstallConfirmSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.primary,
                         )
+                    }
+                }
+            }
+
+            if (inspection.isUpdate && !pending.changelog.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.surfaceContainerHigh,
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "What's new",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurface,
+                        )
+                        ReleaseNotesText(body = pending.changelog)
                     }
                 }
             }

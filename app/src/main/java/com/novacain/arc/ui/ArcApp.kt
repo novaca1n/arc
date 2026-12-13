@@ -20,14 +20,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.novacain.arc.ui.screens.AppUpdateSheet
 import com.novacain.arc.ui.screens.HomeScreen
 import com.novacain.arc.ui.screens.PluginSettingsScreen
 import com.novacain.arc.ui.screens.PluginsScreen
 import com.novacain.arc.ui.screens.PluginsTab
+import com.novacain.arc.ui.screens.SettingsScreen
+import com.novacain.arc.ui.state.AndroidAppUpdateGateway
 import com.novacain.arc.ui.state.AndroidArcServices
 import com.novacain.arc.ui.state.AndroidHomeGateway
 import com.novacain.arc.ui.state.AndroidModulesGateway
 import com.novacain.arc.ui.state.AndroidStoreGateway
+import com.novacain.arc.ui.state.AppUpdateViewModel
 import com.novacain.arc.ui.state.HomeViewModel
 import com.novacain.arc.ui.state.ModulesViewModel
 import com.novacain.arc.ui.state.StoreViewModel
@@ -39,6 +43,7 @@ import kotlinx.coroutines.withContext
 
 sealed interface ArcRoute {
     data object Home : ArcRoute
+    data object Settings : ArcRoute
     data class Plugins(val initialTab: PluginsTab = PluginsTab.INSTALLED) : ArcRoute
     data class PluginSettings(val pluginId: String) : ArcRoute
 }
@@ -55,10 +60,12 @@ fun ArcApp(
         val homeVm = remember(services) { HomeViewModel(AndroidHomeGateway(services), appScope) }
         val storeVm = remember(services) { StoreViewModel(AndroidStoreGateway(services), appScope) }
         val modulesVm = remember(services) { ModulesViewModel(AndroidModulesGateway(services), appScope) }
+        val updateVm = remember(services) { AppUpdateViewModel(AndroidAppUpdateGateway(services), appScope) }
 
         val homeState by homeVm.state.collectAsState()
         val storeState by storeVm.state.collectAsState()
         val modulesState by modulesVm.state.collectAsState()
+        val updateState by updateVm.state.collectAsState()
 
         val backstack = remember { mutableStateListOf<ArcRoute>(ArcRoute.Home) }
         var activePluginsTab by remember { mutableStateOf(PluginsTab.INSTALLED) }
@@ -72,10 +79,12 @@ fun ArcApp(
             homeVm.refresh()
             modulesVm.refresh()
             storeVm.loadInitial(refreshRemote = false)
+            updateVm.onResume()
             onPauseOrDispose {}
         }
 
         LaunchedEffect(Unit) {
+            updateVm.onAppStart()
             storeVm.refreshCatalog()
             runCatching { withContext(Dispatchers.IO) { services.lockscreenClocks.reconcile() } }
                 .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not restore the lock screen clock") }
@@ -105,6 +114,11 @@ fun ArcApp(
             val msg = modulesState.statusMessage ?: return@LaunchedEffect
             snackbarHostState.showSnackbar(msg)
             modulesVm.clearStatusMessage()
+        }
+        LaunchedEffect(updateState.statusMessage) {
+            val msg = updateState.statusMessage ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(msg)
+            updateVm.clearStatusMessage()
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -143,6 +157,17 @@ fun ArcApp(
                             onDismissPatchDialog = homeVm::dismissPatchDialog,
                             onBuildDiagnostics = homeVm::buildDiagnosticsReport,
                             onShowMessage = { msg -> appScope.launch { snackbarHostState.showSnackbar(msg) } },
+                            updateBanner = updateState.bannerRelease,
+                            onOpenUpdate = updateVm::openSheet,
+                            onDismissUpdate = updateVm::dismissBanner,
+                            onOpenSettings = { backstack.add(ArcRoute.Settings) },
+                        )
+
+                        ArcRoute.Settings -> SettingsScreen(
+                            state = updateState,
+                            onBack = { if (backstack.size > 1) backstack.removeAt(backstack.lastIndex) },
+                            onToggleAutoCheck = updateVm::setAutoCheck,
+                            onCheckNow = updateVm::checkNow,
                         )
 
                         is ArcRoute.Plugins -> PluginsScreen(
@@ -207,6 +232,19 @@ fun ArcApp(
                         )
                     }
                 }
+            }
+
+            val availableRelease = updateState.available
+            if (updateState.sheetVisible && availableRelease != null) {
+                AppUpdateSheet(
+                    state = updateState,
+                    release = availableRelease,
+                    onDownload = updateVm::startDownload,
+                    onCancel = updateVm::cancelDownload,
+                    onInstall = updateVm::installDownloaded,
+                    onOpenPermission = updateVm::openInstallPermissionSettings,
+                    onDismiss = updateVm::closeSheet,
+                )
             }
         }
     }

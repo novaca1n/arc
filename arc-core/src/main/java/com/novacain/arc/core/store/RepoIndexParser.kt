@@ -73,6 +73,11 @@ object RepoIndexParser {
         val downloadUrl = obj.optString("downloadUrl", "").trim()
         require(downloadUrl.isNotEmpty()) { "Plugin '$id' downloadUrl must not be blank" }
         val signingPublicKey = obj.optString("signingPublicKey", "").trim().takeIf { it.isNotEmpty() }
+        val changelog = if (obj.isNull("changelog")) {
+            null
+        } else {
+            obj.optString("changelog", "").trim().takeIf { it.isNotEmpty() }
+        }
 
         return RepoPluginEntry(
             id = id,
@@ -91,6 +96,7 @@ object RepoIndexParser {
             sizeBytes = sizeBytes,
             downloadUrl = downloadUrl,
             signingPublicKey = signingPublicKey,
+            changelog = changelog,
         )
     }
 

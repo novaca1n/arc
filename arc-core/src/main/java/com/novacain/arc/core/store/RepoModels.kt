@@ -34,6 +34,7 @@ data class RepoPluginEntry(
     val sizeBytes: Long,
     val downloadUrl: String,
     val signingPublicKey: String? = null,
+    val changelog: String? = null,
 )
 
 data class RepoIndex(

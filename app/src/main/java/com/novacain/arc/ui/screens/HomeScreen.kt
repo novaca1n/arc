@@ -3,6 +3,7 @@ package com.novacain.arc.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -56,6 +57,7 @@ import com.novacain.arc.R
 import com.novacain.arc.ui.components.ArcSegmentedGroup
 import com.novacain.arc.ui.components.ArcSegmentedRow
 import com.novacain.arc.ui.state.HomeUiState
+import com.novacain.arc.update.AppRelease
 
 private enum class HomeConfirmAction {
     RESTART_SYSTEMUI,
@@ -77,6 +79,10 @@ fun HomeScreen(
     onDismissPatchDialog: () -> Unit,
     onBuildDiagnostics: () -> String,
     onShowMessage: (String) -> Unit,
+    updateBanner: AppRelease? = null,
+    onOpenUpdate: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -186,6 +192,19 @@ fun HomeScreen(
                 )
             }
 
+            AnimatedVisibility(visible = updateBanner != null) {
+                if (updateBanner != null) {
+                    Column {
+                        Spacer(Modifier.height(16.dp))
+                        AppUpdateBanner(
+                            release = updateBanner,
+                            onOpen = onOpenUpdate,
+                            onDismiss = onDismissUpdate,
+                        )
+                    }
+                }
+            }
+
             if (state.safeModeEvents.isNotEmpty() || state.systemServerKillSwitch?.active == true) {
                 Spacer(Modifier.height(20.dp))
                 RecoveryCard(
@@ -229,7 +248,7 @@ fun HomeScreen(
             }
 
             val showUnpatch = state.patchEnabled == true
-            val rowCount = if (showUnpatch) 5 else 4
+            val rowCount = if (showUnpatch) 6 else 5
             var idx = 0
 
             ArcSegmentedGroup {
@@ -278,11 +297,20 @@ fun HomeScreen(
                 }
                 ArcSegmentedRow(
                     title = "Save diagnostics",
-                    index = idx,
+                    index = idx++,
                     count = rowCount,
                     enabled = !state.busy,
                     leading = { HomeRowIcon(R.drawable.ic_diagnostics) },
                     onClick = { saveDiagnosticsLauncher.launch("arc-diagnostics.txt") },
+                )
+                ArcSegmentedRow(
+                    title = "Settings",
+                    index = idx,
+                    count = rowCount,
+                    enabled = !state.busy,
+                    leading = { HomeRowIcon(R.drawable.ic_tune) },
+                    trailing = { HomeRowIcon(R.drawable.ic_chevron_right, sizeDp = 20) },
+                    onClick = onOpenSettings,
                 )
             }
         }

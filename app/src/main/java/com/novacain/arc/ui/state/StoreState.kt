@@ -16,6 +16,7 @@ data class PendingInstall(
     val sourceRepoId: String?,
     val sourcePublicKey: String?,
     val isOfficialVerified: Boolean = false,
+    val changelog: String? = null,
 )
 
 data class StoreUiState(

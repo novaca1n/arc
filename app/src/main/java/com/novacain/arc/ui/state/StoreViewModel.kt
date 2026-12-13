@@ -114,6 +114,7 @@ class StoreViewModel(
                     sourceRepoId = item.repoId,
                     sourcePublicKey = sourceKey,
                     isOfficialVerified = isOfficialVerified,
+                    changelog = item.entry.changelog,
                 )
             }
             _state.update { cur ->

@@ -15,7 +15,10 @@ class RepoIndexParserAndRegistryTest {
     private fun sampleRepoJson(
         downloadUrl: String = "plugins/dev.novacain.arc.glass-1.0.0.arc",
         sha256: String = "a".repeat(64),
-    ): String = """
+        changelogField: String? = null,
+    ): String {
+        val extraChangelog = if (changelogField != null) ",\n              \"changelog\": $changelogField" else ""
+        return """
         {
           "schemaVersion": 1,
           "repoId": "official",
@@ -38,11 +41,12 @@ class RepoIndexParserAndRegistryTest {
               "hasDex": true,
               "sha256": "$sha256",
               "sizeBytes": 12345,
-              "downloadUrl": "$downloadUrl"
+              "downloadUrl": "$downloadUrl"$extraChangelog
             }
           ]
         }
     """.trimIndent()
+    }
 
     @Test
     fun parsesValidRepoJsonAndRejectsInvalidSchemaOrSha() {
@@ -204,5 +208,20 @@ class RepoIndexParserAndRegistryTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun parsesOptionalChangelogWithBackwardCompatibility() {
+        val withoutChangelog = RepoIndexParser.parse(sampleRepoJson())
+        assertNull(withoutChangelog.plugins.single().changelog)
+
+        val withChangelog = RepoIndexParser.parse(sampleRepoJson(changelogField = "\"Fixed blur flicker\""))
+        assertEquals("Fixed blur flicker", withChangelog.plugins.single().changelog)
+
+        val withNullChangelog = RepoIndexParser.parse(sampleRepoJson(changelogField = "null"))
+        assertNull(withNullChangelog.plugins.single().changelog)
+
+        val withBlankChangelog = RepoIndexParser.parse(sampleRepoJson(changelogField = "\"   \""))
+        assertNull(withBlankChangelog.plugins.single().changelog)
     }
 }
