@@ -83,6 +83,7 @@ fun HomeScreen(
     onOpenUpdate: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    pluginUpdateCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -227,13 +228,14 @@ fun HomeScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            val updatesLabel = "${state.availableUpdatesCount} update" +
-                if (state.availableUpdatesCount == 1) "" else "s"
+            val effectiveUpdates = maxOf(state.availableUpdatesCount, pluginUpdateCount)
+            val updatesLabel = "$effectiveUpdates update" +
+                if (effectiveUpdates == 1) "" else "s"
             val pluginsSubtitle = when {
-                state.installedCount > 0 && state.availableUpdatesCount > 0 ->
+                state.installedCount > 0 && effectiveUpdates > 0 ->
                     "${state.installedCount} installed · $updatesLabel"
                 state.installedCount > 0 -> "${state.installedCount} installed"
-                state.availableUpdatesCount > 0 -> updatesLabel
+                effectiveUpdates > 0 -> updatesLabel
                 else -> null
             }
 
@@ -258,7 +260,11 @@ fun HomeScreen(
                     index = idx++,
                     count = rowCount,
                     enabled = !state.busy,
-                    badgeText = if (state.safeModeEvents.isNotEmpty()) "Guard" else null,
+                    badgeText = when {
+                        state.safeModeEvents.isNotEmpty() -> "Guard"
+                        effectiveUpdates > 0 -> updatesLabel
+                        else -> null
+                    },
                     badgeIsWarning = state.safeModeEvents.isNotEmpty(),
                     leading = { HomeRowIcon(R.drawable.ic_plugins) },
                     trailing = { HomeRowIcon(R.drawable.ic_chevron_right, sizeDp = 20) },

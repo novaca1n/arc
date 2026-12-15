@@ -228,14 +228,28 @@ class AndroidStoreGateway(private val services: AndroidArcServices) : StoreGatew
         PluginProxyRegistry.evictPlugin(it.record.pluginId)
     }
 
-    override suspend fun updateAll(devMode: Boolean): BatchUpdateResult = withContext(Dispatchers.IO) {
-        applyPluginUpdates(services.catalogService.findAvailableUpdates()) { update ->
+    override suspend fun updateAll(devMode: Boolean): BatchUpdateResult =
+        updateAllWithProgress(devMode) { _, _, _ -> }
+
+    override suspend fun updateAllWithProgress(
+        devMode: Boolean,
+        onProgress: (current: Int, total: Int, name: String) -> Unit,
+    ): BatchUpdateResult = withContext(Dispatchers.IO) {
+        val updates = services.catalogService.findAvailableUpdates()
+        val total = updates.size
+        var index = 0
+        applyPluginUpdates(updates) { update ->
+            index++
+            onProgress(index, total, update.entry.name)
             val source = services.registry.getSource(update.repoId)
                 ?: error("Repository '${update.repoId}' was removed")
             val repo = services.registry.loadCachedIndex(update.repoId)?.index
                 ?: error("Repository index '${update.repoId}' is unavailable")
             val result = services.installer.installFromRepo(
-                repo, source.indexUrl, update.entry, devMode = BuildConfig.DEBUG && devMode,
+                repo,
+                source.indexUrl,
+                update.entry,
+                devMode = BuildConfig.DEBUG && devMode,
             )
             PluginProxyRegistry.evictPlugin(result.record.pluginId)
             result.restartPlan

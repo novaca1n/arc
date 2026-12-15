@@ -29,6 +29,9 @@ data class StoreUiState(
     val devMode: Boolean = false,
     val isRefreshing: Boolean = false,
     val isUpdatingAll: Boolean = false,
+    val updateAllCurrent: Int = 0,
+    val updateAllTotal: Int = 0,
+    val updateAllCurrentName: String? = null,
     val catalogRefreshFailed: Boolean = false,
     val catalogError: String? = null,
     val installingPluginId: String? = null,
@@ -62,6 +65,10 @@ interface StoreGateway {
         requireOfficialSignature: Boolean = false,
     ): InstallResult
     suspend fun updateAll(devMode: Boolean): BatchUpdateResult
+    suspend fun updateAllWithProgress(
+        devMode: Boolean,
+        onProgress: (current: Int, total: Int, name: String) -> Unit,
+    ): BatchUpdateResult = updateAll(devMode)
     fun addRepository(name: String, indexUrl: String): RepoSource
     fun removeRepository(id: String): Boolean
     fun setRepositoryEnabled(id: String, enabled: Boolean)

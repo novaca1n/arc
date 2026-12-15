@@ -35,11 +35,13 @@ import com.novacain.arc.ui.state.AndroidAppUpdateGateway
 import com.novacain.arc.ui.state.AndroidArcServices
 import com.novacain.arc.ui.state.AndroidHomeGateway
 import com.novacain.arc.ui.state.AndroidModulesGateway
+import com.novacain.arc.ui.state.AndroidPluginUpdateGateway
 import com.novacain.arc.ui.state.AndroidStoreGateway
 import com.novacain.arc.ui.state.AppUpdateViewModel
 import com.novacain.arc.ui.state.BackupViewModel
 import com.novacain.arc.ui.state.HomeViewModel
 import com.novacain.arc.ui.state.ModulesViewModel
+import com.novacain.arc.ui.state.PluginUpdateViewModel
 import com.novacain.arc.ui.state.StoreViewModel
 import com.novacain.arc.ui.theme.ArcAtmosphericBackdrop
 import com.novacain.arc.ui.theme.ArcTheme
@@ -69,12 +71,14 @@ fun ArcApp(
         val modulesVm = remember(services) { ModulesViewModel(AndroidModulesGateway(services), appScope) }
         val updateVm = remember(services) { AppUpdateViewModel(AndroidAppUpdateGateway(services), appScope) }
         val backupVm = remember(services) { BackupViewModel(AndroidBackupGateway(services), scope = appScope) }
+        val pluginUpdateVm = remember(services) { PluginUpdateViewModel(AndroidPluginUpdateGateway(services), scope = appScope) }
 
         val homeState by homeVm.state.collectAsState()
         val storeState by storeVm.state.collectAsState()
         val modulesState by modulesVm.state.collectAsState()
         val updateState by updateVm.state.collectAsState()
         val backupState by backupVm.state.collectAsState()
+        val pluginUpdateState by pluginUpdateVm.state.collectAsState()
 
         val exportLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -110,6 +114,7 @@ fun ArcApp(
 
         LaunchedEffect(Unit) {
             updateVm.onAppStart()
+            pluginUpdateVm.checkOnStartupIfDue()
             storeVm.refreshCatalog()
             runCatching { withContext(Dispatchers.IO) { services.lockscreenClocks.reconcile() } }
                 .onFailure { snackbarHostState.showSnackbar(it.message ?: "Could not restore the lock screen clock") }
@@ -191,6 +196,7 @@ fun ArcApp(
                             onOpenUpdate = updateVm::openSheet,
                             onDismissUpdate = updateVm::dismissBanner,
                             onOpenSettings = { backstack.add(ArcRoute.Settings) },
+                            pluginUpdateCount = pluginUpdateState.availableUpdates.size,
                         )
 
                         ArcRoute.Settings -> SettingsScreen(
@@ -198,12 +204,22 @@ fun ArcApp(
                             isBackupBusy = backupState.isBusy || backupState.isApplying,
                             onBack = { if (backstack.size > 1) backstack.removeAt(backstack.lastIndex) },
                             onToggleAutoCheck = updateVm::setAutoCheck,
-                            onCheckNow = updateVm::checkNow,
+                            onCheckNow = {
+                                updateVm.checkNow()
+                                pluginUpdateVm.checkNow()
+                            },
                             onExportSettings = {
                                 exportLauncher.launch(backupVm.defaultBackupFilename())
                             },
                             onImportSettings = {
                                 importLauncher.launch(arrayOf("application/json", "text/plain"))
+                            },
+                            pluginUpdateState = pluginUpdateState,
+                            onOpenPluginUpdates = {
+                                storeVm.reloadLocalCatalog()
+                                modulesVm.refresh()
+                                activePluginsTab = PluginsTab.CATALOG
+                                backstack.add(ArcRoute.Plugins(PluginsTab.CATALOG))
                             },
                         )
 
@@ -226,6 +242,7 @@ fun ArcApp(
                                 modulesVm.uninstall(id, clearData) {
                                     storeVm.reloadLocalCatalog()
                                     homeVm.refresh()
+                                    pluginUpdateVm.reconcileInstalled()
                                 }
                             },
                             onResetGuard = modulesVm::resetGuard,
@@ -240,6 +257,7 @@ fun ArcApp(
                                 storeVm.updateAll {
                                     modulesVm.refresh()
                                     homeVm.refresh()
+                                    pluginUpdateVm.reconcileInstalled()
                                 }
                             },
                             onDismissUpdateReport = storeVm::dismissUpdateReport,
@@ -247,6 +265,7 @@ fun ArcApp(
                                 storeVm.confirmInstall {
                                     modulesVm.refresh()
                                     homeVm.refresh()
+                                    pluginUpdateVm.reconcileInstalled()
                                 }
                             },
                             onDismissInstall = storeVm::dismissInstallSheet,
@@ -295,6 +314,7 @@ fun ArcApp(
                             homeVm.refresh()
                             storeVm.reloadLocalCatalog()
                             updateVm.setAutoCheck(autoCheckEnabled)
+                            pluginUpdateVm.reconcileInstalled()
                         }
                     },
                     onDismiss = backupVm::dismissPreview,

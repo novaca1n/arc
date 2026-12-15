@@ -95,7 +95,7 @@ fun CatalogPluginsTab(
             }
         }
 
-        if (state.updates.isNotEmpty()) {
+        if (state.updates.size >= 2 || state.isUpdatingAll) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = colors.primaryContainer,
@@ -108,24 +108,54 @@ fun CatalogPluginsTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${state.updates.size} update(s) available",
+                    if (state.isUpdatingAll) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val progressLabel = buildString {
+                                append("Updating ${state.updateAllCurrent} of ${state.updateAllTotal}")
+                                state.updateAllCurrentName?.let { append(" · $it") }
+                            }
+                            Text(
+                                text = progressLabel,
+                                color = colors.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Downloading and verifying packages…",
+                                color = colors.onPrimaryContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        LoadingIndicator(
+                            modifier = Modifier.size(28.dp),
                             color = colors.onPrimaryContainer,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = state.updates.joinToString { it.pluginId.substringAfterLast('.') },
-                            color = colors.onPrimaryContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Button(onClick = onUpdateAll, enabled = !state.isRefreshing && state.installingPluginId == null) {
-                        Text("Update all")
+                    } else {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${state.updates.size} updates available",
+                                color = colors.onPrimaryContainer,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = state.updates.joinToString { it.pluginId.substringAfterLast('.') },
+                                color = colors.onPrimaryContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = onUpdateAll,
+                            enabled = !state.isRefreshing && state.installingPluginId == null,
+                        ) {
+                            Text("Update all (${state.updates.size})")
+                        }
                     }
                 }
             }

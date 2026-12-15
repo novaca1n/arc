@@ -18,6 +18,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import com.novacain.arc.R
 import com.novacain.arc.ui.components.ArcSegmentedGroup
 import com.novacain.arc.ui.components.ArcSegmentedRow
 import com.novacain.arc.ui.state.AppUpdateUiState
+import com.novacain.arc.ui.state.PluginUpdateUiState
 import com.novacain.arc.ui.state.UpdateCheckStatus
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -39,10 +41,12 @@ fun SettingsScreen(
     onCheckNow: () -> Unit,
     onExportSettings: () -> Unit,
     onImportSettings: () -> Unit,
+    pluginUpdateState: PluginUpdateUiState = PluginUpdateUiState(),
+    onOpenPluginUpdates: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val isChecking = state.checkStatus == UpdateCheckStatus.Checking
+    val isChecking = state.checkStatus == UpdateCheckStatus.Checking || pluginUpdateState.isChecking
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -82,18 +86,21 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
 
-            val checkSubtitle = when (val status = state.checkStatus) {
-                UpdateCheckStatus.Idle -> {
-                    val available = state.available
-                    if (available != null) {
-                        "arc ${available.tag} available"
-                    } else {
-                        "Current version v${state.currentVersion}"
-                    }
-                }
-                UpdateCheckStatus.Checking -> "Checking…"
-                UpdateCheckStatus.UpToDate -> "Up to date"
-                is UpdateCheckStatus.Failed -> status.message
+            val pluginUpdatesCount = pluginUpdateState.availableUpdates.size
+            val pluginUpdatesLabel = "$pluginUpdatesCount plugin update" +
+                if (pluginUpdatesCount == 1) "" else "s"
+            val checkSubtitle = when {
+                isChecking -> "Checking…"
+                state.available != null -> "arc ${state.available.tag} available"
+                state.checkStatus is UpdateCheckStatus.Failed -> state.checkStatus.message
+                pluginUpdateState.lastError != null && state.checkStatus == UpdateCheckStatus.UpToDate ->
+                    "App up to date · ${pluginUpdateState.lastError}"
+                state.checkStatus == UpdateCheckStatus.UpToDate && pluginUpdatesCount > 0 ->
+                    "App up to date · $pluginUpdatesLabel available"
+                state.checkStatus == UpdateCheckStatus.UpToDate -> "Everything is up to date"
+                pluginUpdatesCount > 0 ->
+                    "$pluginUpdatesLabel available · Current v${state.currentVersion}"
+                else -> "Current version v${state.currentVersion}"
             }
 
             ArcSegmentedGroup {
@@ -117,15 +124,23 @@ fun SettingsScreen(
                     count = 2,
                     enabled = !isChecking,
                     trailing = {
-                        if (isChecking) {
-                            LoadingIndicator(modifier = Modifier.size(18.dp))
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_refresh),
-                                contentDescription = null,
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        when {
+                            isChecking -> {
+                                LoadingIndicator(modifier = Modifier.size(18.dp))
+                            }
+                            state.available == null && pluginUpdatesCount > 0 -> {
+                                TextButton(onClick = onOpenPluginUpdates) {
+                                    Text("View")
+                                }
+                            }
+                            else -> {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_refresh),
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     },
                     onClick = onCheckNow,

@@ -202,23 +202,55 @@ class StoreViewModel(
     }
 
     fun updateAll(onUpdated: () -> Unit = {}) {
-        if (_state.value.isRefreshing || _state.value.installingPluginId != null || _state.value.updates.isEmpty()) return
+        updateAllAvailable(onUpdated)
+    }
+
+    fun updateAllAvailable(onUpdated: () -> Unit = {}) {
+        val cur = _state.value
+        if (cur.isRefreshing || cur.installingPluginId != null || cur.isUpdatingAll || cur.updates.isEmpty()) return
         scope.launch {
-            _state.update { it.copy(isRefreshing = true, isUpdatingAll = true, updateReport = null) }
-            val result = runCatching { gateway.updateAll(_state.value.devMode) }
+            _state.update {
+                it.copy(
+                    isRefreshing = true,
+                    isUpdatingAll = true,
+                    updateAllCurrent = 0,
+                    updateAllTotal = cur.updates.size,
+                    updateAllCurrentName = null,
+                    updateReport = null,
+                )
+            }
+            val result = runCatching {
+                gateway.updateAllWithProgress(_state.value.devMode) { current, total, name ->
+                    _state.update {
+                        it.copy(
+                            updateAllCurrent = current,
+                            updateAllTotal = total,
+                            updateAllCurrentName = name,
+                        )
+                    }
+                }
+            }
             result.fold(
                 onSuccess = { batch ->
+                    val summary = when {
+                        batch.hasFailures && batch.updatedCount > 0 ->
+                            "Updated ${batch.updatedCount} of ${batch.packages.size} plugins (some failed)"
+                        batch.hasFailures ->
+                            if (batch.packages.size == 1) "Plugin update failed" else "All ${batch.packages.size} plugin updates failed"
+                        batch.updatedCount == 1 -> "Updated 1 plugin"
+                        batch.updatedCount > 1 -> "Updated ${batch.updatedCount} plugins"
+                        else -> "No updates applied"
+                    }
                     _state.update {
                         it.copy(
                             isRefreshing = false,
                             isUpdatingAll = false,
+                            updateAllCurrent = 0,
+                            updateAllTotal = 0,
+                            updateAllCurrentName = null,
                             pendingRestartPlan = mergeRestartPlan(it.pendingRestartPlan, batch.restartPlan),
-                            updateReport = batch.takeIf { it.hasFailures },
-                            statusMessage = when {
-                                batch.hasFailures -> null
-                                batch.updatedCount > 0 -> "Updated ${batch.updatedCount} plugin(s)"
-                                else -> "No updates applied"
-                            },
+                            updateReport = batch.takeIf { b -> b.hasFailures },
+                            statusMessage = summary,
                         )
                     }
                     reloadLocalCatalog()
@@ -226,7 +258,14 @@ class StoreViewModel(
                 },
                 onFailure = { err ->
                     _state.update {
-                        it.copy(isRefreshing = false, isUpdatingAll = false, statusMessage = err.message ?: "Update failed")
+                        it.copy(
+                            isRefreshing = false,
+                            isUpdatingAll = false,
+                            updateAllCurrent = 0,
+                            updateAllTotal = 0,
+                            updateAllCurrentName = null,
+                            statusMessage = err.message ?: "Update failed",
+                        )
                     }
                 },
             )
