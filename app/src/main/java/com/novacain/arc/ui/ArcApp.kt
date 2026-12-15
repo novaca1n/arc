@@ -1,6 +1,8 @@
 package com.novacain.arc.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,8 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.novacain.arc.backup.AndroidBackupGateway
 import com.novacain.arc.ui.screens.AppUpdateSheet
+import com.novacain.arc.ui.screens.BackupRestoreSheet
 import com.novacain.arc.ui.screens.HomeScreen
 import com.novacain.arc.ui.screens.PluginSettingsScreen
 import com.novacain.arc.ui.screens.PluginsScreen
@@ -32,6 +37,7 @@ import com.novacain.arc.ui.state.AndroidHomeGateway
 import com.novacain.arc.ui.state.AndroidModulesGateway
 import com.novacain.arc.ui.state.AndroidStoreGateway
 import com.novacain.arc.ui.state.AppUpdateViewModel
+import com.novacain.arc.ui.state.BackupViewModel
 import com.novacain.arc.ui.state.HomeViewModel
 import com.novacain.arc.ui.state.ModulesViewModel
 import com.novacain.arc.ui.state.StoreViewModel
@@ -56,16 +62,35 @@ fun ArcApp(
 ) {
     ArcTheme {
         val appScope = rememberCoroutineScope()
+        val context = LocalContext.current
         val snackbarHostState = remember { SnackbarHostState() }
         val homeVm = remember(services) { HomeViewModel(AndroidHomeGateway(services), appScope) }
         val storeVm = remember(services) { StoreViewModel(AndroidStoreGateway(services), appScope) }
         val modulesVm = remember(services) { ModulesViewModel(AndroidModulesGateway(services), appScope) }
         val updateVm = remember(services) { AppUpdateViewModel(AndroidAppUpdateGateway(services), appScope) }
+        val backupVm = remember(services) { BackupViewModel(AndroidBackupGateway(services), scope = appScope) }
 
         val homeState by homeVm.state.collectAsState()
         val storeState by storeVm.state.collectAsState()
         val modulesState by modulesVm.state.collectAsState()
         val updateState by updateVm.state.collectAsState()
+        val backupState by backupVm.state.collectAsState()
+
+        val exportLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/json"),
+        ) { uri ->
+            if (uri != null) {
+                backupVm.exportTo { context.contentResolver.openOutputStream(uri) }
+            }
+        }
+
+        val importLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                backupVm.importFrom { context.contentResolver.openInputStream(uri) }
+            }
+        }
 
         val backstack = remember { mutableStateListOf<ArcRoute>(ArcRoute.Home) }
         var activePluginsTab by remember { mutableStateOf(PluginsTab.INSTALLED) }
@@ -120,6 +145,11 @@ fun ArcApp(
             snackbarHostState.showSnackbar(msg)
             updateVm.clearStatusMessage()
         }
+        LaunchedEffect(backupState.statusMessage) {
+            val msg = backupState.statusMessage ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(msg)
+            backupVm.clearStatusMessage()
+        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             ArcAtmosphericBackdrop(modifier = Modifier.fillMaxSize())
@@ -165,9 +195,16 @@ fun ArcApp(
 
                         ArcRoute.Settings -> SettingsScreen(
                             state = updateState,
+                            isBackupBusy = backupState.isBusy || backupState.isApplying,
                             onBack = { if (backstack.size > 1) backstack.removeAt(backstack.lastIndex) },
                             onToggleAutoCheck = updateVm::setAutoCheck,
                             onCheckNow = updateVm::checkNow,
+                            onExportSettings = {
+                                exportLauncher.launch(backupVm.defaultBackupFilename())
+                            },
+                            onImportSettings = {
+                                importLauncher.launch(arrayOf("application/json", "text/plain"))
+                            },
                         )
 
                         is ArcRoute.Plugins -> PluginsScreen(
@@ -244,6 +281,23 @@ fun ArcApp(
                     onInstall = updateVm::installDownloaded,
                     onOpenPermission = updateVm::openInstallPermissionSettings,
                     onDismiss = updateVm::closeSheet,
+                )
+            }
+
+            val backupPreview = backupState.preview
+            if (backupPreview != null) {
+                BackupRestoreSheet(
+                    preview = backupPreview,
+                    isApplying = backupState.isApplying,
+                    onConfirm = {
+                        backupVm.confirmRestore { _, autoCheckEnabled ->
+                            modulesVm.refresh()
+                            homeVm.refresh()
+                            storeVm.reloadLocalCatalog()
+                            updateVm.setAutoCheck(autoCheckEnabled)
+                        }
+                    },
+                    onDismiss = backupVm::dismissPreview,
                 )
             }
         }

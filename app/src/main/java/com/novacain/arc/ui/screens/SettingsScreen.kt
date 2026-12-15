@@ -33,9 +33,12 @@ import com.novacain.arc.ui.state.UpdateCheckStatus
 @Composable
 fun SettingsScreen(
     state: AppUpdateUiState,
+    isBackupBusy: Boolean,
     onBack: () -> Unit,
     onToggleAutoCheck: (Boolean) -> Unit,
     onCheckNow: () -> Unit,
+    onExportSettings: () -> Unit,
+    onImportSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -126,6 +129,48 @@ fun SettingsScreen(
                         }
                     },
                     onClick = onCheckNow,
+                )
+            }
+
+            Text(
+                text = "Backup & restore",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.primary,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+
+            ArcSegmentedGroup {
+                ArcSegmentedRow(
+                    title = "Export settings",
+                    subtitle = "Save app and plugin settings to a JSON file",
+                    index = 0,
+                    count = 2,
+                    enabled = !isBackupBusy,
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_backup_export),
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = onExportSettings,
+                )
+                ArcSegmentedRow(
+                    title = "Import settings",
+                    subtitle = "Restore settings from a JSON backup",
+                    index = 1,
+                    count = 2,
+                    enabled = !isBackupBusy,
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_backup_import),
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = onImportSettings,
                 )
             }
         }
