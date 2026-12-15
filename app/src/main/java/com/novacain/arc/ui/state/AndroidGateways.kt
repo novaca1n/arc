@@ -267,6 +267,20 @@ class AndroidStoreGateway(private val services: AndroidArcServices) : StoreGatew
     override suspend fun restartHosts(packages: List<String>): Boolean = withContext(Dispatchers.IO) {
         packages.all { pkg -> Patcher.restartTarget(services.appContext, pkg, clearGuard = false) {} }
     }
+
+    override suspend fun findMissingScopeTargets(
+        targets: List<String>,
+        trustLevel: TrustLevel,
+    ): List<ScopeTargetDisplay> {
+        val missing = findMissingVectorScopeTargets(services, targets, trustLevel)
+        if (missing.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            resolveScopeTargetDisplays(services.appContext, missing)
+        }
+    }
+
+    override suspend fun enableScopeAndRestart(targets: List<String>): Boolean =
+        enableVectorScopeAndRestart(services, targets)
 }
 
 class AndroidModulesGateway(private val services: AndroidArcServices) : ModulesGateway {
@@ -350,5 +364,60 @@ class AndroidModulesGateway(private val services: AndroidArcServices) : ModulesG
 
     override suspend fun restartHosts(packages: List<String>): Boolean = withContext(Dispatchers.IO) {
         packages.all { pkg -> Patcher.restartTarget(services.appContext, pkg, clearGuard = false) {} }
+    }
+
+    override suspend fun findMissingScopeTargets(
+        targets: List<String>,
+        trustLevel: TrustLevel,
+    ): List<ScopeTargetDisplay> {
+        val missing = findMissingVectorScopeTargets(services, targets, trustLevel)
+        if (missing.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            resolveScopeTargetDisplays(services.appContext, missing)
+        }
+    }
+
+    override suspend fun enableScopeAndRestart(targets: List<String>): Boolean =
+        enableVectorScopeAndRestart(services, targets)
+}
+
+internal suspend fun findMissingVectorScopeTargets(
+    services: AndroidArcServices,
+    targets: List<String>,
+    trustLevel: TrustLevel,
+): List<String> = withContext(Dispatchers.IO) {
+    if (trustLevel != TrustLevel.OFFICIAL && trustLevel != TrustLevel.TOFU) {
+        return@withContext emptyList()
+    }
+    if (InjectorDetection.detect() != InjectorMode.VECTOR) {
+        return@withContext emptyList()
+    }
+    val activeScope = VectorCli.scope(Patcher.CORE_PKG) ?: return@withContext emptyList()
+    targets.filter { it !in Patcher.BASE_TARGETS && it !in activeScope }.distinct()
+}
+
+internal suspend fun enableVectorScopeAndRestart(
+    services: AndroidArcServices,
+    newTargets: List<String>,
+): Boolean = withContext(Dispatchers.IO) {
+    if (newTargets.isEmpty()) return@withContext true
+    val updated = VectorCli.setScope(Patcher.CORE_PKG, Patcher.scopeForPlugins(services.pluginStore))
+    if (updated !is RootResult.Ok || updated.rc != 0) return@withContext false
+    newTargets.all { pkg ->
+        Patcher.restartTarget(services.appContext, pkg, clearGuard = false) {}
+    }
+}
+
+private fun resolveScopeTargetDisplays(
+    context: Context,
+    packages: List<String>,
+): List<ScopeTargetDisplay> {
+    val pm = context.packageManager
+    return packages.map { pkg ->
+        val label = runCatching {
+            val info = pm.getApplicationInfo(pkg, 0)
+            pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() }
+        }.getOrNull() ?: pkg
+        ScopeTargetDisplay(packageName = pkg, appLabel = label)
     }
 }

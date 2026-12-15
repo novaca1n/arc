@@ -6,6 +6,7 @@
         <item>com.android.systemui</item>
         <item>com.nothing.launcher</item>
         <item>com.android.settings</item>
+        <item>com.google.android.dialer</item>
     </string-array>
     <string name="tile_slot_0">Arc Tile 1</string>
     <string name="tile_slot_1">Arc Tile 2</string>

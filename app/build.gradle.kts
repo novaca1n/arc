@@ -33,8 +33,8 @@ android {
         applicationId = "com.novacain.arc"
         minSdk = 36
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.0-alpha2"
+        versionCode = 3
+        versionName = "0.1.3"
     }
 
     buildFeatures {

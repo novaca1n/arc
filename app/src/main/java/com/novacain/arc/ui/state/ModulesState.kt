@@ -20,6 +20,7 @@ data class InstalledModuleItem(
 data class ModulesUiState(
     val modules: List<InstalledModuleItem> = emptyList(),
     val pendingRestartPlan: RestartPlan? = null,
+    val pendingScopeConsent: PendingScopeConsent? = null,
     val busy: Boolean = false,
     val statusMessage: String? = null,
 )
@@ -30,4 +31,9 @@ interface ModulesGateway {
     suspend fun uninstall(pluginId: String, clearPrefs: Boolean, clearBlobs: Boolean): RestartPlan
     suspend fun resetGuardForTargets(targets: List<String>): Boolean
     suspend fun restartHosts(packages: List<String>): Boolean
+    suspend fun findMissingScopeTargets(
+        targets: List<String>,
+        trustLevel: TrustLevel,
+    ): List<ScopeTargetDisplay> = emptyList()
+    suspend fun enableScopeAndRestart(targets: List<String>): Boolean = false
 }

@@ -173,11 +173,24 @@ class StoreViewModel(
             }
             result.fold(
                 onSuccess = { installed ->
+                    val missingTargets = runCatching {
+                        gateway.findMissingScopeTargets(
+                            targets = installed.record.arcPackage.manifest.targets.map { it.packageName },
+                            trustLevel = installed.trustLevel,
+                        )
+                    }.getOrDefault(emptyList())
+                    val consent = if (missingTargets.isNotEmpty()) {
+                        PendingScopeConsent(
+                            pluginName = installed.record.arcPackage.manifest.name,
+                            targets = missingTargets,
+                        )
+                    } else null
                     _state.update {
                         it.copy(
                             installingPluginId = null,
                             pendingInstall = null,
                             pendingRestartPlan = mergeRestartPlan(it.pendingRestartPlan, installed.restartPlan),
+                            pendingScopeConsent = consent ?: it.pendingScopeConsent,
                             statusMessage = "Installed ${installed.record.arcPackage.manifest.name}",
                         )
                     }
@@ -321,6 +334,28 @@ class StoreViewModel(
 
     fun dismissRestartBanner() {
         _state.update { it.copy(pendingRestartPlan = null) }
+    }
+
+    fun confirmScopeConsent() {
+        val consent = _state.value.pendingScopeConsent ?: return
+        _state.update { it.copy(pendingScopeConsent = null) }
+        scope.launch {
+            val packages = consent.targets.map { it.packageName }
+            val ok = runCatching { gateway.enableScopeAndRestart(packages) }.getOrDefault(false)
+            _state.update {
+                it.copy(
+                    statusMessage = if (ok) {
+                        "Enabled hook scope and restarted ${consent.targets.joinToString { t -> t.appLabel }}"
+                    } else {
+                        "Failed to update Vector hook scope"
+                    },
+                )
+            }
+        }
+    }
+
+    fun dismissScopeConsent() {
+        _state.update { it.copy(pendingScopeConsent = null) }
     }
 
     fun clearStatusMessage() {

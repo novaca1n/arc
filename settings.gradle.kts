@@ -40,6 +40,7 @@ include(
     ":plugins:sidekey",
     ":plugins:arc-motion",
     ":plugins:clocks",
+    ":plugins:audio-emoji",
 )
 
 if (file("private-plugins/anitime/build.gradle.kts").exists()) {

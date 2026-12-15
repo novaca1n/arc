@@ -1,3 +1,5 @@
+![arc — Modular customization for Nothing OS](assets/banner.png)
+
 # arc
 
 [English](README.md) | [Русский](README.ru.md)

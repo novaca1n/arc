@@ -9,6 +9,17 @@ import com.novacain.arc.core.store.PluginCategory
 import com.novacain.arc.core.store.RepoIndex
 import com.novacain.arc.core.store.RepoSource
 import com.novacain.arc.core.store.RestartPlan
+import com.novacain.arc.runtime.pkg.TrustLevel
+
+data class ScopeTargetDisplay(
+    val packageName: String,
+    val appLabel: String,
+)
+
+data class PendingScopeConsent(
+    val pluginName: String,
+    val targets: List<ScopeTargetDisplay>,
+)
 
 data class PendingInstall(
     val inspection: InstallInspection,
@@ -39,6 +50,7 @@ data class StoreUiState(
     val updateReport: BatchUpdateResult? = null,
     val showReposSheet: Boolean = false,
     val pendingRestartPlan: RestartPlan? = null,
+    val pendingScopeConsent: PendingScopeConsent? = null,
     val statusMessage: String? = null,
 )
 
@@ -73,4 +85,9 @@ interface StoreGateway {
     fun removeRepository(id: String): Boolean
     fun setRepositoryEnabled(id: String, enabled: Boolean)
     suspend fun restartHosts(packages: List<String>): Boolean
+    suspend fun findMissingScopeTargets(
+        targets: List<String>,
+        trustLevel: TrustLevel,
+    ): List<ScopeTargetDisplay> = emptyList()
+    suspend fun enableScopeAndRestart(targets: List<String>): Boolean = false
 }

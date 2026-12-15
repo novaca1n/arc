@@ -31,11 +31,26 @@ class ModulesViewModel(
             val updatedList = runCatching { gateway.loadModules() }.getOrElse { _state.value.modules }
             res.fold(
                 onSuccess = { plan ->
+                    val mod = updatedList.firstOrNull { it.pluginId == pluginId }
+                    val missingTargets = if (enabled && mod != null) {
+                        runCatching {
+                            gateway.findMissingScopeTargets(mod.targets, mod.trustLevel)
+                        }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    val consent = if (missingTargets.isNotEmpty() && mod != null) {
+                        PendingScopeConsent(
+                            pluginName = mod.name,
+                            targets = missingTargets,
+                        )
+                    } else null
                     _state.update { cur ->
                         cur.copy(
                             busy = false,
                             modules = updatedList,
                             pendingRestartPlan = mergePlan(cur.pendingRestartPlan, plan),
+                            pendingScopeConsent = consent ?: cur.pendingScopeConsent,
                         )
                     }
                     onChanged()
@@ -120,6 +135,28 @@ class ModulesViewModel(
 
     fun dismissRestartBanner() {
         _state.update { it.copy(pendingRestartPlan = null) }
+    }
+
+    fun confirmScopeConsent() {
+        val consent = _state.value.pendingScopeConsent ?: return
+        _state.update { it.copy(pendingScopeConsent = null) }
+        scope.launch {
+            val packages = consent.targets.map { it.packageName }
+            val ok = runCatching { gateway.enableScopeAndRestart(packages) }.getOrDefault(false)
+            _state.update {
+                it.copy(
+                    statusMessage = if (ok) {
+                        "Enabled hook scope and restarted ${consent.targets.joinToString { t -> t.appLabel }}"
+                    } else {
+                        "Failed to update Vector hook scope"
+                    },
+                )
+            }
+        }
+    }
+
+    fun dismissScopeConsent() {
+        _state.update { it.copy(pendingScopeConsent = null) }
     }
 
     fun clearStatusMessage() {
